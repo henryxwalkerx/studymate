@@ -1,0 +1,14 @@
+{
+  "name": "lernfluss",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lokale Lernkarten-App mit Lernmodus: erst Multiple Choice, dann selbst schreiben.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js --open",
+    "serve": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
