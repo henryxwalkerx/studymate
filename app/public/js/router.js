@@ -3,6 +3,7 @@
 // die neue Seite ansagen. Der Server kennt dieselben Routen (shared/routes.js).
 import { matchRoute } from '../../shared/routes.js';
 import * as home from './views/home.js';
+import * as login from './views/login.js';
 import * as notFound from './views/not-found.js';
 
 /**
@@ -13,7 +14,16 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home };
+const VIEWS = { home, login };
+
+/** Markiert Links der Kopfzeile, die auf die aktuelle Seite zeigen (aria-current). */
+function markCurrentLinks() {
+  for (const link of document.querySelectorAll('.topbar a[href]')) {
+    if (!(link instanceof HTMLAnchorElement) || link.classList.contains('brand')) continue;
+    if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
 
 /** @type {(() => void) | void} */
 let cleanup;
@@ -28,6 +38,7 @@ function showCurrent({ focus }) {
   const view = match ? VIEWS[match.name] : notFound;
   document.title = view.title === 'StudyMate' ? 'StudyMate' : `${view.title} · StudyMate`;
   cleanup = view.show(root, match?.params ?? {});
+  markCurrentLinks();
 
   if (focus) {
     window.scrollTo(0, 0);

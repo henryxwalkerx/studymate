@@ -2,11 +2,14 @@
 // für alle anderen Pfade ohne Dateiendung die App mit Status 404 (echte 404, kein Soft-404).
 // Der Router im Browser nutzt dieselbe Tabelle.
 
-/** @typedef {'home'} RouteName */
+/** @typedef {'home' | 'login'} RouteName */
 /** @typedef {{ name: RouteName, params: Record<string, string> }} RouteMatch */
 
 /** @type {Array<{ name: RouteName, pattern: RegExp }>} */
-const ROUTES = [{ name: 'home', pattern: /^\/$/ }];
+const ROUTES = [
+  { name: 'home', pattern: /^\/$/ },
+  { name: 'login', pattern: /^\/login$/ },
+];
 
 /**
  * @param {string} pathname

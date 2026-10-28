@@ -115,6 +115,7 @@ h1[tabindex="-1"]:focus {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-width: 44px;
   min-height: 44px;
   color: var(--text-strong);
   font-family: var(--font-display);
@@ -127,6 +128,25 @@ h1[tabindex="-1"]:focus {
   width: 34px;
   height: 34px;
   border-radius: 9px;
+}
+
+/* Auf schmalen Handys nur das Zeichen; der Name bleibt für Screenreader im Linknamen */
+.brand-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.topbar-signin {
+  padding: 0 14px;
+}
+
+.topbar-signin[aria-current="page"] {
+  border-color: var(--primary);
+  color: var(--primary-text);
 }
 
 .topbar-actions {
@@ -289,6 +309,18 @@ h1[tabindex="-1"]:focus {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Ab grösseren Handys ---------- */
+
+@media (min-width: 420px) {
+  .brand-name {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
   }
 }
 

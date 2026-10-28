@@ -23,9 +23,10 @@ test('moduleLabel und modulePath', () => {
   assert.equal(modulePath('123', 'practice'), '/module/123/practice');
 });
 
-test('matchRoute kennt bisher nur die Startseite', () => {
+test('matchRoute kennt Startseite und Anmeldung, sonst nichts', () => {
   assert.deepEqual(matchRoute('/'), { name: 'home', params: {} });
+  assert.deepEqual(matchRoute('/login'), { name: 'login', params: {} });
+  assert.equal(matchRoute('/login/'), null);
   assert.equal(matchRoute('/module/123'), null);
-  assert.equal(matchRoute('/login'), null);
   assert.equal(matchRoute(''), null);
 });

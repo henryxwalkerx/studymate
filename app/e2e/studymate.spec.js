@@ -5,6 +5,7 @@ import { axeViolations, collectPageErrors, settle, smallTapTargets, tabThrough, 
 
 const PAGES = [
   { name: 'home', path: '/', status: 200, heading: 'Learn smarter for your IT modules.' },
+  { name: 'login', path: '/login', status: 200, heading: 'Sign in' },
   { name: 'not-found', path: '/does-not-exist', status: 404, heading: 'Page not found.' },
 ];
 
@@ -77,6 +78,63 @@ test.describe('Modulsuche', () => {
     await expect(page.getByRole('alert')).toBeEmpty();
     await expect(input).not.toHaveAttribute('aria-invalid', 'true');
   });
+});
+
+test.describe('Anmeldung', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(`${STUDYMATE_TEST_URL}/login`);
+  });
+
+  const cases = [
+    ['', 'Enter your school email address. It ends in @stu.gbchur.ch.'],
+    ['max@gmail.com', 'Only school addresses ending in @stu.gbchur.ch can sign in.'],
+    ['max@evil.stu.gbchur.ch', 'Only school addresses ending in @stu.gbchur.ch can sign in.'],
+    ['max..muster@stu.gbchur.ch', 'Check your address. It should look like firstname.lastname@stu.gbchur.ch.'],
+  ];
+  for (const [value, message] of cases) {
+    test(`«${value}»: Fehlermeldung, aria-invalid, Fokus im Feld, kein «Signed in»`, async ({ page }) => {
+      const input = page.getByRole('textbox', { name: 'School email' });
+      await input.fill(value);
+      await page.getByRole('button', { name: 'Send sign-in link' }).click();
+      await expect(page.getByRole('alert')).toHaveText(message);
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(input).toBeFocused();
+      await expect(page.getByText(/signed in/i)).toHaveCount(0);
+    });
+  }
+
+  test('gültige Adresse: ehrlicher Hinweis, dass kein Link verschickt wurde', async ({ page }, testInfo) => {
+    let requests = 0;
+    page.on('request', (req) => {
+      if (req.resourceType() === 'fetch' || req.resourceType() === 'xhr') requests++;
+    });
+    await page.getByRole('textbox', { name: 'School email' }).fill('  Max.Muster@STU.GBCHUR.CH ');
+    await page.keyboard.press('Enter');
+    const status = page.getByRole('status');
+    await expect(status).toContainText('No link sent yet');
+    await expect(status).toContainText("max.muster@stu.gbchur.ch is a valid school address. Email sign-in isn't connected yet.");
+    await expect(page.getByRole('alert')).toBeEmpty();
+    expect(requests, 'keine Netzwerkanfrage').toBe(0);
+    await page.screenshot({ path: `test-results/screens/studymate/${testInfo.project.name}-login-status.png` });
+  });
+
+  test('«Continue without signing in» führt zur Startseite', async ({ page }) => {
+    await page.getByRole('link', { name: 'Continue without signing in' }).click();
+    await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  });
+
+  test('Kopfzeile: «Sign in» ist als aktuelle Seite markiert', async ({ page }) => {
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
+test('Kopfzeile: «Sign in» führt zur Anmeldung', async ({ page }) => {
+  await page.goto(STUDYMATE_TEST_URL);
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/login`);
+  await expect(page).toHaveTitle('Sign in · StudyMate');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });
 
 test('404-Seite: zurück zur Startseite per Link, Fokus auf der Überschrift', async ({ page }) => {
