@@ -1,0 +1,113 @@
+/* =========================================================
+   StudyMate – Design-Tokens im Lernfluss-Look (Hell/Dunkel)
+   Werte aus Lernfluss (public/css/base.css). Neu ist nur
+   --border-control: Rahmen von Bedienelementen mit mindestens 3:1.
+   Farben nur hier, nie als Hex-Wert in anderen Dateien.
+   ========================================================= */
+
+:root {
+  color-scheme: light;
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #edeff4;
+  --surface-hover: #f2f3f8;
+  --topbar: rgba(255, 255, 255, 0.86);
+  --text: #2e3856;
+  --text-strong: #1c2140;
+  --muted: #586380;
+  --border: #d9dde8;
+  --border-strong: #b4bbcf;
+  /* Rahmen von Feldern und Bedienelementen: ≥ 3:1 auf bg, surface und surface-2 */
+  --border-control: #7d86a1;
+  --primary: #4255ff;
+  --primary-hover: #3243e8;
+  --primary-soft: #eceeff;
+  --primary-text: #3b4cf0;
+  --on-primary: #ffffff;
+  --focus: #4255ff;
+  --success: #12a370;
+  --success-soft: #e2f6ee;
+  --success-text: #08734f;
+  --danger: #e5533c;
+  --danger-soft: #fdece9;
+  --danger-text: #bf3320;
+  --amber: #ff9f1c;
+  --amber-soft: #fff2de;
+  --amber-text: #9a5300;
+  --shadow-sm: 0 1px 2px rgba(28, 33, 64, 0.05), 0 2px 8px rgba(28, 33, 64, 0.05);
+  --shadow: 0 2px 6px rgba(28, 33, 64, 0.05), 0 10px 28px rgba(28, 33, 64, 0.08);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --topbar-height: 64px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0a092d;
+    --surface: #2e3856;
+    --surface-2: #1e2547;
+    --surface-hover: #39436a;
+    --topbar: rgba(10, 9, 45, 0.86);
+    --text: #e6e9f4;
+    --text-strong: #ffffff;
+    --muted: #a6aec8;
+    --border: #46507b;
+    --border-strong: #5f6a97;
+    --border-control: #7d88b8;
+    --primary: #4255ff;
+    --primary-hover: #3243e8;
+    --primary-soft: rgba(66, 85, 255, 0.22);
+    --primary-text: #a8b1ff;
+    --on-primary: #ffffff;
+    --focus: #a8b1ff;
+    --success: #23c18a;
+    --success-soft: rgba(35, 193, 138, 0.16);
+    --success-text: #6ee2b6;
+    --danger: #ff6f5b;
+    --danger-soft: rgba(255, 111, 91, 0.16);
+    --danger-text: #ffa496;
+    --amber: #ffb547;
+    --amber-soft: rgba(255, 181, 71, 0.16);
+    --amber-text: #ffd08a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.18);
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a092d;
+  --surface: #2e3856;
+  --surface-2: #1e2547;
+  --surface-hover: #39436a;
+  --topbar: rgba(10, 9, 45, 0.86);
+  --text: #e6e9f4;
+  --text-strong: #ffffff;
+  --muted: #a6aec8;
+  --border: #46507b;
+  --border-strong: #5f6a97;
+  --border-control: #7d88b8;
+  --primary: #4255ff;
+  --primary-hover: #3243e8;
+  --primary-soft: rgba(66, 85, 255, 0.22);
+  --primary-text: #a8b1ff;
+  --on-primary: #ffffff;
+  --focus: #a8b1ff;
+  --success: #23c18a;
+  --success-soft: rgba(35, 193, 138, 0.16);
+  --success-text: #6ee2b6;
+  --danger: #ff6f5b;
+  --danger-soft: rgba(255, 111, 91, 0.16);
+  --danger-text: #ffa496;
+  --amber: #ffb547;
+  --amber-soft: rgba(255, 181, 71, 0.16);
+  --amber-text: #ffd08a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.18);
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.28);
+}

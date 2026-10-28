@@ -1,0 +1,85 @@
+/* =========================================================
+   StudyMate – Startseite mit Modulsuche
+   ========================================================= */
+
+.hero {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-top: 24px;
+  text-align: center;
+}
+
+.module-search {
+  margin-top: 28px;
+  text-align: left;
+}
+
+/* Handy: Feld und Knopf untereinander, damit der Platzhalter ganz sichtbar bleibt */
+.search-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-field .icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search-input {
+  min-height: 52px;
+  padding-left: 44px;
+  font-size: 1.05rem;
+}
+
+.search-row .btn {
+  min-height: 52px;
+}
+
+.search-message {
+  margin-top: 12px;
+}
+
+/* Leer bleibt die Meldung im DOM (sonst sagen Screenreader neue Meldungen nicht sicher an), nimmt aber keinen Platz ein */
+.search-message:empty {
+  margin-top: 0;
+  padding: 0;
+}
+
+.search-error {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.search-status {
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--text-strong);
+}
+
+@media (min-width: 480px) {
+  .search-row {
+    flex-direction: row;
+  }
+}
+
+@media (min-width: 720px) {
+  .hero {
+    padding-top: 56px;
+  }
+
+  .module-search {
+    margin-top: 36px;
+  }
+}

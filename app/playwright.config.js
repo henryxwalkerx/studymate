@@ -3,6 +3,7 @@
 import { defineConfig } from '@playwright/test';
 
 export const LERNFLUSS_TEST_URL = 'http://127.0.0.1:4790';
+export const STUDYMATE_TEST_URL = 'http://127.0.0.1:4791';
 
 export default defineConfig({
   testDir: './e2e',
@@ -36,6 +37,13 @@ export default defineConfig({
       command: 'node tools/serve-lernfluss-test.js',
       url: `${LERNFLUSS_TEST_URL}/api/ping`,
       env: { LERNFLUSS_TEST_PORT: '4790' },
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+    },
+    {
+      command: 'node server.js',
+      url: `${STUDYMATE_TEST_URL}/`,
+      env: { STUDYMATE_PORT: '4791' },
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
