@@ -1,0 +1,21 @@
+{
+  "createdFrom": "lernfluss-1.0",
+  "files": {
+    "README.md": "2b98e809bd08555c33db55ab1fb5eb887ebb1fbae073d9e00eb751f872054819",
+    "package.json": "58379f7ca23a166d16d5251c84e1ac3950f4782838933c2755e7d078ebc9ec2a",
+    "public/css/base.css": "a11d1f1e5b3bb49eefc0324d72055d3156d5df05eaf533376043e64d2467b3b5",
+    "public/css/editor.css": "f13e451339b09762593fd7611ecb5eae9f81dba748ca0f832ba922917a2d10d1",
+    "public/css/learn.css": "6271f551abf9d18556504ba5f998b6626ce2ea54663fd5b7b8d87110530df10f",
+    "public/css/pages.css": "ba21bf3a3ef6b8109f1f3ace87e2d018424b30f446098b1c8796b123d8544456",
+    "public/favicon.svg": "bf2317a0454e8b900939af77744c03923779ff5fd86c71b95e006860ce829d9d",
+    "public/index.html": "11b8caf806d71db617b4fa5900b4e6c46388b3291437748057cd7cef6cebb27e",
+    "public/js/core.js": "1191d7e109dd36c4645027d2811c2ba800d04ba1711ef15e0616bc19f4cecc41",
+    "public/js/main.js": "15d5b8e484598e562b795f10100d87daf88d9e290a98ac99a594e0747287aadf",
+    "public/js/views/editor.js": "41ddb0f2831721226086fc3836c0a4d2f65a15cd9c80a1af6d993c5a3fcd1970",
+    "public/js/views/home.js": "ca430eb604de37623f8863bf158abba0144d6c58bd29f5c8db10b2c46a23f08f",
+    "public/js/views/learn.js": "95c2e0babd9e360d0ec57b525e85c54da1395ac85a3aa117c216125d30d766a3",
+    "public/js/views/set.js": "75a9e0e4687d3644139952c8e5a12681308c69634d71a7984840251e91eb7e29",
+    "server.js": "d23937600daaa11d3cd672d56fbf42b8d56684b9228c340039822d03a134f578",
+    "start.command": "0cea7dcc3c6830ff97324b7c1ef7aa871e611a7fb3a63f3e388f52087f77a915"
+  }
+}

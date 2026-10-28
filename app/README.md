@@ -1,0 +1,30 @@
+# StudyMate (im Aufbau)
+
+StudyMate ist eine Lern-App für ICT-Module an Schweizer Berufsfachschulen (Pilot: GBC Chur). Sie entsteht in diesem Ordner auf dem Fundament von Lernfluss: Node ohne Framework, Vanilla-JavaScript ohne Build, Typprüfung über JSDoc.
+
+Lernfluss im Ordner darüber bleibt unverändert und läuft wie gewohnt über `start.command` auf http://localhost:3000.
+
+## Voraussetzungen
+
+- Node.js 24.15 oder neuer (für `node:sqlite`)
+- Einmalig: `npm install` und `npx playwright install chromium` in diesem Ordner
+
+## Befehle
+
+| Befehl | Was er tut |
+|---|---|
+| `npm run typecheck` | Typprüfung aller JavaScript-Dateien (tsc, JSDoc, strict) |
+| `npm run lint` | ESLint |
+| `npm test` | Unit- und API-Tests (`node --test`) |
+| `npm run e2e` | Browser-Prüfung mit dem eigenen Chromium von Playwright: Handy (375 px) und Desktop (1440 px), Scrollleiste von 320 bis 1920 px |
+| `npm run check:lernfluss` | Wächter: Lernfluss-Code unverändert, Lernfluss-API mit Testdaten wie gewohnt; von den echten Daten nur Grösse und Datum |
+| `npm run check` | alles zusammen |
+
+Bilder der Browser-Prüfung landen in `test-results/screens/`.
+
+## Regeln
+
+- Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner.
+- StudyMate nutzt eigene Ports ausserhalb von 3000–3010, die Lernfluss für sich braucht.
+- Kommentare im Code auf Deutsch, Code und Namen auf Englisch, Oberfläche auf Englisch.
+- Inhalte des Modulbaukastens (PDFs, Handlungsziele, daraus erzeugte Fragen) kommen ohne schriftliche Zustimmung von ICT-Berufsbildung nicht ins Repository; sie liegen nur in `../local/`.

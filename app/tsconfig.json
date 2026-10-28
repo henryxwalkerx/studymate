@@ -1,0 +1,18 @@
+{
+  // Typprüfung für JavaScript mit JSDoc: Es gibt keinen Build, tsc prüft nur.
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true
+  },
+  "include": ["**/*.js"],
+  "exclude": ["node_modules", "test-results", "playwright-report", "blob-report", "var"]
+}
