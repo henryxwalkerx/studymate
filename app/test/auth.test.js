@@ -232,3 +232,22 @@ test('Entwicklungs-Mailer: Link im Terminal und in der Outbox, keine Mail', asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Session läuft weiter: Verlängert Better Auth sie, bekommt der Browser ein neues Cookie (sonst nach 7 Tagen abgemeldet)', async () => {
+  const guest = await request(server.port, 'POST', '/api/auth/sign-in/anonymous', { headers: sameOrigin(), body: '{}' });
+  const cookie = cookiesFrom(guest.headers);
+  const fresh = await request(server.port, 'GET', '/api/session', { headers: { Cookie: cookie } });
+  assert.equal(fresh.headers['set-cookie'], undefined, 'frische Session: kein neues Cookie');
+
+  // Zwei Tage alt (läuft in 5 Tagen ab): fällig zum Verlängern
+  const token = decodeURIComponent(cookie.split('=')[1]).split('.')[0];
+  const day = 24 * 60 * 60_000;
+  server.app.db.prepare('UPDATE session SET expiresAt = ?, updatedAt = ? WHERE token = ?')
+    .run(new Date(Date.now() + 5 * day).toISOString(), new Date(Date.now() - 2 * day).toISOString(), token);
+  const aged = await request(server.port, 'GET', '/api/modules/901', { headers: { Cookie: cookie } });
+  assert.equal(aged.status, 200);
+  assert.match(String(aged.headers['set-cookie']), /session_token=[^;]+;.*Max-Age=604800/);
+  const row = server.app.db.prepare('SELECT expiresAt FROM session WHERE token = ?').get(token);
+  assert.ok(new Date(String(row?.expiresAt)).getTime() > Date.now() + 6.9 * day, 'Session in der Datenbank verlängert');
+  assert.equal((await session(cookiesFrom(aged.headers, cookie))).user?.isGuest, true, 'das neue Cookie gilt');
+});

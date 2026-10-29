@@ -5,7 +5,12 @@
 // - Rundengrösse 10.
 // - Stufe 1 → 2 erst in einer späteren Runde: gemeistert nach zwei richtigen Antworten in
 //   verschiedenen Runden.
-// - Eine falsche Antwort stuft eine Stufe zurück (Lernfluss stuft nie zurück).
+// - Eine falsche Antwort stuft eine Stufe zurück (Lernfluss stuft nie zurück). Gemeisterte
+//   Fragen kommen in normalen Runden nicht mehr vor (wie in Lernfluss); die Rückstufung greift
+//   deshalb von «vertraut» auf «neu». Ob gemeisterte Fragen später wiederkommen sollen, ist offen.
+// Lernfluss kennt nur eine Sitzung im Browser. StudyMate speichert dauerhaft und nimmt als
+// Sitzung die letzten SESSION_WINDOW_MS: Nur Fehler aus diesem Zeitraum ordnen die Runde, und nur
+// eine dort eben gesehene Lösung sperrt den Aufstieg. So verdrängen alte Fehler keine neuen Fragen.
 // Reine Funktionen ohne Datenbank und ohne Oberfläche; der Zufall ist austauschbar (Tests).
 
 export const ROUND_SIZE = 10;
@@ -13,6 +18,8 @@ export const ROUND_SIZE = 10;
 export const FAMILIAR_SHARE = 0.6;
 /** Mindestens so viele andere Antworten zwischen einem Fehler und Wiederholung bzw. Aufstieg */
 export const RETRY_GAP = 2;
+/** Was als eine Lernsitzung gilt (Fehler für die Reihenfolge, Sperre «Lösung eben gesehen») */
+export const SESSION_WINDOW_MS = 12 * 60 * 60_000;
 
 export const STAGE_NEW = 0;
 export const STAGE_FAMILIAR = 1;
@@ -61,8 +68,8 @@ export function pickRoundQuestions(questions, { stageOf, missesOf, size = ROUND_
 
 /**
  * Kommt eine falsch beantwortete Frage am Rundenende noch einmal? Nur einmal pro Runde und nur,
- * wenn danach noch mindestens RETRY_GAP andere Fragen folgen (nie gleich danach; sonst kommt
- * sie in der nächsten Runde wieder).
+ * wenn danach noch mindestens RETRY_GAP andere Fragen folgen (nie gleich danach). Sonst kommt sie
+ * in einer späteren Runde wieder, sobald die Auswahl sie trifft (oft falsch beantwortete zuerst).
  * @param {{ isRetry: boolean, remainingAfter: number }} item remainingAfter: Einträge nach diesem
  */
 export function repeatsLater({ isRetry, remainingAfter }) {
@@ -70,13 +77,13 @@ export function repeatsLater({ isRetry, remainingAfter }) {
 }
 
 /**
- * War die Lösung eben noch zu sehen? Ja, wenn die letzte Antwort auf diese Frage falsch war und
- * seither weniger als RETRY_GAP andere Antworten kamen. Dann zählt eine richtige Antwort noch
- * nicht für den Aufstieg.
- * @param {{ lastWasWrong: boolean, answersSince: number }} history
+ * War die Lösung eben noch zu sehen? Ja, wenn die letzte Antwort auf diese Frage falsch war, in
+ * der laufenden Sitzung kam und seither weniger als RETRY_GAP andere Antworten kamen. Dann zählt
+ * eine richtige Antwort noch nicht für den Aufstieg.
+ * @param {{ lastWasWrong: boolean, answersSince: number, inSession?: boolean }} history
  */
-export function solutionJustSeen({ lastWasWrong, answersSince }) {
-  return lastWasWrong && answersSince < RETRY_GAP;
+export function solutionJustSeen({ lastWasWrong, answersSince, inSession = true }) {
+  return lastWasWrong && inSession && answersSince < RETRY_GAP;
 }
 
 /**
@@ -89,19 +96,26 @@ export function solutionJustSeen({ lastWasWrong, answersSince }) {
  * Neue Stufe einer Frage nach einer Antwort.
  * - Falsch: eine Stufe zurück. Wer von «gemeistert» zurückfällt, ist ab dieser Runde wieder
  *   vertraut und braucht für «gemeistert» eine richtige Antwort in einer späteren Runde.
- * - Richtig: eine Stufe höher, ausser bei einer Wiederholung am Rundenende, wenn die Lösung eben
- *   noch zu sehen war, oder (für Stufe 2) in derselben Runde, in der die Frage vertraut wurde.
+ * - Richtig: eine Stufe höher, ausser bei einer Wiederholung am Rundenende oder wenn die Lösung
+ *   eben noch zu sehen war. Stufe 2 («gemeistert») verlangt eine spätere Runde: Die Runde, in der
+ *   die Frage vertraut wurde, muss ganz beendet sein (nicht abgebrochen), und die jetzige ist eine
+ *   andere. War sie abgebrochen, beginnt die Zählung mit der jetzigen Runde neu.
  * @param {QuestionStage} state
- * @param {{ correct: boolean, isRetry: boolean, justSeen: boolean, round: string }} answer
+ * @param {{ correct: boolean, isRetry: boolean, justSeen: boolean, round: string, familiarRoundDone: boolean }} answer
+ *   familiarRoundDone: Die Runde aus state.familiarRound ist beendet (nicht nur abgebrochen)
  * @returns {QuestionStage}
  */
-export function nextStage(state, { correct, isRetry, justSeen, round }) {
+export function nextStage(state, { correct, isRetry, justSeen, round, familiarRoundDone }) {
   if (!correct) {
     const stage = Math.max(STAGE_NEW, state.stage - 1);
     return { stage, familiarRound: stage === STAGE_FAMILIAR ? round : null };
   }
   if (isRetry || justSeen) return state;
   if (state.stage === STAGE_NEW) return { stage: STAGE_FAMILIAR, familiarRound: round };
-  if (state.stage === STAGE_FAMILIAR && state.familiarRound !== round) return { stage: STAGE_MASTERED, familiarRound: state.familiarRound };
+  if (state.stage === STAGE_FAMILIAR && state.familiarRound !== round) {
+    return familiarRoundDone
+      ? { stage: STAGE_MASTERED, familiarRound: state.familiarRound }
+      : { stage: STAGE_FAMILIAR, familiarRound: round };
+  }
   return state;
 }

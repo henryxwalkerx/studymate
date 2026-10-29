@@ -8,8 +8,10 @@
 import { SCHOOL_EMAIL_DOMAIN, SCHOOL_EMAIL_ERRORS, checkSchoolEmail } from '../../../shared/school-email.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
-import { navigate } from '../router.js';
-import { continueAsGuest, currentSession, describeSession, postAuth, sessionReady } from '../session.js';
+import { navigate, refreshView } from '../router.js';
+import {
+  SESSION_EVENT, continueAsGuest, currentSession, describeSession, guestErrorText, postAuth, sessionReady,
+} from '../session.js';
 
 export const title = 'Sign in';
 
@@ -18,13 +20,6 @@ const SERVER_ERRORS = {
   rateLimit: 'There are too many sign-in requests right now. Wait a minute, then try again.',
   offline: "StudyMate can't be reached. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
-};
-
-/** @param {unknown} error */
-const guestErrorText = (error) => {
-  const status = /** @type {{ status?: number }} */ (error)?.status;
-  if (status === 429) return SERVER_ERRORS.rateLimit;
-  return status ? SERVER_ERRORS.unknown : SERVER_ERRORS.offline;
 };
 
 /**
@@ -117,6 +112,9 @@ export function show(root) {
   };
   if (known) adapt(known);
   else void sessionReady().then(adapt);
+  // Kommt der Status erst später (Fehler beim Start), passt sich die Seite an, ohne Eingaben zu verlieren
+  const onSession = () => adapt(currentSession());
+  document.addEventListener(SESSION_EVENT, onSession);
 
   const clearMessages = () => {
     error.textContent = '';
@@ -208,7 +206,11 @@ export function show(root) {
     guestError.textContent = '';
     try {
       const session = await continueAsGuest();
-      if (controller.signal.aborted) return;
+      // Seite inzwischen verlassen: nicht zurückholen, aber die jetzige Seite kennt den Gast noch nicht
+      if (controller.signal.aborted) {
+        refreshView();
+        return;
+      }
       navigate('/');
       showNotice(describeSession(session));
     } catch (error) {
@@ -219,5 +221,8 @@ export function show(root) {
     }
   });
 
-  return () => controller.abort();
+  return () => {
+    controller.abort();
+    document.removeEventListener(SESSION_EVENT, onSession);
+  };
 }

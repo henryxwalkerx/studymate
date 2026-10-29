@@ -7,7 +7,7 @@
 // dieselbe Frage nicht beide beantworten.
 import { randomBytes } from 'node:crypto';
 import {
-  STAGE_NEW, nextStage, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
+  SESSION_WINDOW_MS, STAGE_NEW, nextStage, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
 } from '../../shared/practice-engine.js';
 import { activeQuestions, toQuestion } from './questions.js';
 
@@ -51,6 +51,7 @@ const OPTION_INDEXES = [0, 1, 2, 3];
  * @property {number} answered
  * @property {number} correct
  * @property {boolean} finished
+ * @property {boolean} abandoned abgebrochen, weil eine andere Auswahl gestartet wurde
  * @property {OpenQuestion | null} current nächste offene Frage
  * @property {AnswerResult | null} last Auswertung der letzten Antwort (z. B. nach dem Neuladen)
  * @property {RoundSummary | null} summary am Rundenende
@@ -137,6 +138,7 @@ export function roundView(db, round) {
     answered: results.length,
     correct: results.filter((result) => result.correct).length,
     finished,
+    abandoned: Boolean(round.abandoned_at),
     current: open ? openQuestion(open, texts) : null,
     last: results.at(-1) ?? null,
     summary: finished ? summarize(results) : null,
@@ -196,14 +198,30 @@ function summarize(results) {
 export function findOpenRound(db, userId, { number, version }) {
   const round = db.prepare(`
     SELECT * FROM practice_round
-    WHERE user_id = ? AND module_number = ? AND module_version = ? AND finished_at IS NULL
+    WHERE user_id = ? AND module_number = ? AND module_version = ? AND finished_at IS NULL AND abandoned_at IS NULL
     ORDER BY created_at DESC, rowid DESC LIMIT 1
   `).get(userId, number, version);
   return round ? roundView(db, round) : null;
 }
 
 /**
- * Neue Runde. Ohne Fragen oder wenn alle gemeistert sind, gibt es keine (mit Grund).
+ * Bricht eine offene Runde ab: ohne Antworten wird sie gelöscht (sie enthält nichts), sonst als
+ * abgebrochen markiert (die Antworten bleiben im Protokoll).
+ * @param {DatabaseSync} db
+ * @param {Row} round
+ * @param {Date} now
+ */
+function abandonRound(db, round, now) {
+  const answered = Number(db.prepare('SELECT count(*) AS n FROM answer WHERE round_id = ?').get(round.id)?.n);
+  if (answered === 0) db.prepare('DELETE FROM practice_round WHERE id = ?').run(round.id);
+  else db.prepare('UPDATE practice_round SET abandoned_at = ? WHERE id = ?').run(now.toISOString(), round.id);
+}
+
+/**
+ * Runde starten oder weitermachen. Pro Person und Modul gibt es höchstens eine offene Runde:
+ * Gleiche Auswahl (Fassung und Handlungsziel) → die offene Runde geht weiter (zwei Tabs, Neuladen).
+ * Andere Auswahl → die offene wird abgebrochen und eine neue beginnt. Ohne Fragen oder wenn alle
+ * gemeistert sind, gibt es keine Runde (mit Grund); eine offene Runde bleibt dann, wie sie ist.
  * @param {DatabaseSync} db
  * @param {object} options
  * @param {string} options.userId
@@ -212,18 +230,35 @@ export function findOpenRound(db, userId, { number, version }) {
  * @param {number | null} [options.objective] nur dieses Handlungsziel
  * @param {() => number} [options.random]
  * @param {Date} [options.now]
- * @returns {{ round: RoundView } | { round: null, reason: 'no_questions' | 'all_mastered' }}
+ * @returns {{ round: RoundView, resumed: boolean } | { round: null, reason: 'no_questions' | 'all_mastered' }}
  */
 export function startRound(db, { userId, number, version, objective = null, random = Math.random, now = new Date() }) {
+  const open = db.prepare(`
+    SELECT * FROM practice_round
+    WHERE user_id = ? AND module_number = ? AND finished_at IS NULL AND abandoned_at IS NULL
+    ORDER BY created_at DESC, rowid DESC
+  `).all(userId, number);
+  const same = open.find((round) => Number(round.module_version) === version && (round.objective_number ?? null) === objective);
+  if (same) {
+    for (const round of open) if (round !== same) abandonRound(db, round, now);
+    return { round: roundView(db, same), resumed: true };
+  }
+
   const questions = activeQuestions(db, { number, version, objective });
   if (questions.length === 0) return { round: null, reason: 'no_questions' };
-  const states = new Map(db.prepare(`
-    SELECT question_id, stage, misses FROM question_state
-    WHERE user_id = ? AND question_id IN (SELECT value FROM json_each(?))
-  `).all(userId, JSON.stringify(questions.map((question) => question.id))).map((row) => [Number(row.question_id), row]));
+  const ids = JSON.stringify(questions.map((question) => question.id));
+  const stages = new Map(db.prepare(`
+    SELECT question_id, stage FROM question_state WHERE user_id = ? AND question_id IN (SELECT value FROM json_each(?))
+  `).all(userId, ids).map((row) => [Number(row.question_id), Number(row.stage)]));
+  // Wie in Lernfluss zählen nur Fehler der laufenden Sitzung für die Reihenfolge
+  const recentMisses = new Map(db.prepare(`
+    SELECT question_id, count(*) AS n FROM answer
+    WHERE user_id = ? AND correct = 0 AND answered_at > ? AND question_id IN (SELECT value FROM json_each(?))
+    GROUP BY question_id
+  `).all(userId, new Date(now.getTime() - SESSION_WINDOW_MS).toISOString(), ids).map((row) => [Number(row.question_id), Number(row.n)]));
   const picked = pickRoundQuestions(questions, {
-    stageOf: (question) => Number(states.get(question.id)?.stage ?? STAGE_NEW),
-    missesOf: (question) => Number(states.get(question.id)?.misses ?? 0),
+    stageOf: (question) => stages.get(question.id) ?? STAGE_NEW,
+    missesOf: (question) => recentMisses.get(question.id) ?? 0,
     random,
   });
   if (picked.length === 0) return { round: null, reason: 'all_mastered' };
@@ -231,6 +266,7 @@ export function startRound(db, { userId, number, version, objective = null, rand
   const id = randomBytes(16).toString('base64url');
   db.exec('BEGIN');
   try {
+    for (const round of open) abandonRound(db, round, now);
     db.prepare(`
       INSERT INTO practice_round (id, user_id, module_number, module_version, objective_number, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -242,7 +278,7 @@ export function startRound(db, { userId, number, version, objective = null, rand
     db.exec('ROLLBACK');
     throw error;
   }
-  return { round: roundView(db, /** @type {Row} */ (loadRound(db, userId, id))) };
+  return { round: roundView(db, /** @type {Row} */ (loadRound(db, userId, id))), resumed: false };
 }
 
 /**
@@ -269,6 +305,7 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
     const view = roundView(db, round);
     return { status: 200, body: { result: resultAt(db, round, position), round: view } };
   }
+  if (round.abandoned_at) return { status: 409, body: { error: 'round_abandoned', round: roundView(db, round) } };
   if (round.finished_at) return { status: 409, body: { error: 'round_finished', round: roundView(db, round) } };
 
   const items = db.prepare('SELECT position, question_id, is_retry, option_order FROM round_item WHERE round_id = ? ORDER BY position')
@@ -288,17 +325,26 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
   const state = db.prepare('SELECT stage, familiar_round, misses FROM question_state WHERE user_id = ? AND question_id = ?')
     .get(userId, question.id);
   const before = { stage: Number(state?.stage ?? STAGE_NEW), familiarRound: /** @type {string | null} */ (state?.familiar_round ?? null) };
-  const previous = db.prepare('SELECT id, correct FROM answer WHERE user_id = ? AND question_id = ? ORDER BY id DESC LIMIT 1')
+  const previous = db.prepare('SELECT id, correct, answered_at FROM answer WHERE user_id = ? AND question_id = ? ORDER BY id DESC LIMIT 1')
     .get(userId, question.id);
   const answersSince = previous
     ? Number(db.prepare('SELECT count(*) AS n FROM answer WHERE user_id = ? AND id > ?').get(userId, previous.id)?.n)
     : 0;
+  const inSession = previous ? String(previous.answered_at) > new Date(now.getTime() - SESSION_WINDOW_MS).toISOString() : false;
+  // «Gemeistert» erst nach einer ganz beendeten früheren Runde (abgebrochene zählen nicht)
+  const familiarRoundDone = before.familiarRound !== null
+    && Boolean(db.prepare('SELECT 1 AS done FROM practice_round WHERE id = ? AND finished_at IS NOT NULL').get(before.familiarRound));
   const isRetry = item.is_retry === 1;
   const after = nextStage(before, {
-    correct, isRetry, justSeen: solutionJustSeen({ lastWasWrong: previous?.correct === 0, answersSince }), round: roundId,
+    correct,
+    isRetry,
+    justSeen: solutionJustSeen({ lastWasWrong: previous?.correct === 0, answersSince, inSession }),
+    round: roundId,
+    familiarRoundDone,
   });
   const remainingAfter = items.length - index - 1;
-  const repeat = !correct && repeatsLater({ isRetry, remainingAfter });
+  // Zurückgezogene Fragen kommen nicht mehr als Wiederholung
+  const repeat = !correct && !question.retired && repeatsLater({ isRetry, remainingAfter });
   const stamp = now.toISOString();
 
   db.exec('BEGIN');

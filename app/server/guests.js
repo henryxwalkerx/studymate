@@ -18,7 +18,15 @@ export const GUEST_DATA_MERGES = {
       last_opened_at = max(user_module.last_opened_at, excluded.last_opened_at)`,
   // Runden und Antworten gehören ab jetzt dem Konto (IDs bleiben, nichts kollidiert)
   practice_round: 'UPDATE practice_round SET user_id = ? WHERE user_id = ?',
-  answer: 'UPDATE OR IGNORE answer SET user_id = ? WHERE user_id = ?',
+  // Gleiche Browser-Kennung bei Konto und Gast (praktisch ausgeschlossen): Kennung des Gasts
+  // eindeutig machen, statt die Antwort zu verlieren (sonst fehlte in der Runde eine Position)
+  answer: `
+    UPDATE answer SET
+      client_id = CASE
+        WHEN EXISTS (SELECT 1 FROM answer AS other WHERE other.user_id = ?1 AND other.client_id = answer.client_id)
+        THEN answer.client_id || ':g' || answer.id ELSE answer.client_id END,
+      user_id = ?1
+    WHERE user_id = ?2`,
   // Gleiche Frage in beiden: die höhere Stufe gilt (gezeigtes Wissen), Fehler zählen zusammen
   question_state: `
     INSERT INTO question_state (user_id, question_id, stage, familiar_round, misses, updated_at)

@@ -26,9 +26,11 @@ export const QuestionSetSchema = z.object({
 });
 
 /**
- * Speichert Fragen zu einer Modulfassung. Gleicher Schlüssel: Text wird aktualisiert, die ID
- * bleibt (Antworten und Stände hängen an ihr). Handlungsziele müssen in der gespeicherten
- * Beschreibung vorkommen. Fragen dieser Quelle, die nicht mehr dabei sind, werden zurückgezogen.
+ * Speichert Fragen zu einer Modulfassung. Gleicher Schlüssel: Korrekturen an Frage, Erklärung und
+ * Tipp ändern die Frage an Ort (ID, Antworten und Stände bleiben). Ändern sich Optionen oder die
+ * richtige Option, ist es eine neue Frage: Die alte wird zurückgezogen (offene Runden bewerten
+ * weiter gegen das, was gezeigt wurde), die neue bekommt eine neue ID. Handlungsziele müssen in
+ * der gespeicherten Beschreibung vorkommen. Fehlt eine Frage dieser Quelle, wird sie zurückgezogen.
  * @param {DatabaseSync} db
  * @param {object} set
  * @param {'dev' | 'ai' | 'sheet'} set.source
@@ -51,6 +53,9 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
   }
 
   const stamp = now.toISOString();
+  const existing = db.prepare('SELECT id, options, correct_option FROM question WHERE source_key = ?');
+  // Schlüssel der alten Fassung frei machen: «<schlüssel>#<id>» bleibt eindeutig
+  const retireChanged = db.prepare("UPDATE question SET source_key = source_key || '#' || id, retired_at = ? WHERE id = ?");
   const upsert = db.prepare(`
     INSERT INTO question (source_key, source, reviewed, module_number, module_version, objective_number, language,
       prompt, options, correct_option, explanation, hint, created_at, updated_at, retired_at)
@@ -63,6 +68,10 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
   db.exec('BEGIN');
   try {
     for (const question of parsed.questions) {
+      const old = existing.get(`${keyPrefix}:${question.key}`);
+      if (old && (old.options !== JSON.stringify(question.options) || Number(old.correct_option) !== question.correct)) {
+        retireChanged.run(stamp, Number(old.id));
+      }
       upsert.run(`${keyPrefix}:${question.key}`, source, reviewed ? 1 : 0, parsed.module, parsed.version, question.objective,
         parsed.language, question.prompt, JSON.stringify(question.options), question.correct, question.explanation,
         question.hint, stamp, stamp);
@@ -91,6 +100,7 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
  * @property {string | null} hint
  * @property {'dev' | 'ai' | 'sheet'} source
  * @property {boolean} reviewed
+ * @property {boolean} retired zurückgezogen: kommt in keine neue Runde und nicht mehr als Wiederholung
  */
 
 /**
@@ -108,19 +118,22 @@ export function toQuestion(row) {
     hint: row.hint === null ? null : String(row.hint),
     source: /** @type {StoredQuestion['source']} */ (row.source),
     reviewed: row.reviewed === 1,
+    retired: row.retired_at !== null && row.retired_at !== undefined,
   };
 }
 
 /**
- * Aktive Fragen einer Modulfassung, optional nur eines Handlungsziels.
+ * Aktive Fragen einer Modulfassung in einer Sprache (vorerst Deutsch wie die Handlungsziele),
+ * optional nur eines Handlungsziels.
  * @param {DatabaseSync} db
- * @param {{ number: string, version: number, objective?: number | null }} module
+ * @param {{ number: string, version: number, objective?: number | null, language?: 'de' | 'en' }} module
  * @returns {StoredQuestion[]}
  */
-export function activeQuestions(db, { number, version, objective = null }) {
+export function activeQuestions(db, { number, version, objective = null, language = 'de' }) {
   return db.prepare(`
     SELECT * FROM question
-    WHERE module_number = ? AND module_version = ? AND retired_at IS NULL AND (? IS NULL OR objective_number = ?)
+    WHERE module_number = ? AND module_version = ? AND language = ? AND retired_at IS NULL
+      AND (? IS NULL OR objective_number = ?)
     ORDER BY id
-  `).all(number, version, objective, objective).map(toQuestion);
+  `).all(number, version, language, objective, objective).map(toQuestion);
 }

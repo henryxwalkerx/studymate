@@ -6,7 +6,7 @@
 // Danach lädt die App neu, damit überall der neue Stand gilt.
 import { html, renderHtml } from '../html.js';
 import { flashSessionNotice } from '../notice.js';
-import { announceAuthChange, loadSession, sessionReady } from '../session.js';
+import { SESSION_EVENT, announceAuthChange, currentSession, loadSession, sessionReady } from '../session.js';
 
 export const title = 'Sign in';
 
@@ -112,47 +112,58 @@ export function show(root) {
     if (retry) area.querySelector('[data-action="retry"]')?.addEventListener('click', retry);
   };
 
-  if (!token) {
-    void sessionReady().then((session) => {
-      if (!root.contains(area)) return;
-      if (failedBefore) {
-        showProblem(MESSAGES.invalid);
-      } else if (session?.user && !session.user.isGuest) {
-        render(html`
-          <p class="login-intro">You're already signed in as <span class="break-anywhere">${session.user.email}</span>.</p>
-          <a class="btn btn-primary btn-lg login-submit" href="/">Go to the start page</a>
-        `);
-      } else {
-        render(html`
-          <div class="status-box status-box-problem" role="alert">
-            <p>${session?.mailDelivery === 'email'
-              ? 'This page only works with the sign-in link from your email.'
-              : "This page only works with a sign-in link. In this development build, the link appears in the terminal where StudyMate is running."}</p>
-            <a class="text-link" href="/login">Request a sign-in link</a>
-          </div>
-        `);
-      }
-    });
-    return;
-  }
+  /** Seite ohne Token: Hinweis passend zum Status (kommt der Status später, wird neu gezeichnet) */
+  const renderWithoutToken = (/** @type {import('../session.js').SessionInfo | null} */ session) => {
+    if (!root.contains(area)) return;
+    if (failedBefore) {
+      showProblem(MESSAGES.invalid);
+    } else if (session?.user && !session.user.isGuest) {
+      render(html`
+        <p class="login-intro">You're already signed in as <span class="break-anywhere">${session.user.email}</span>.</p>
+        <a class="btn btn-primary btn-lg login-submit" href="/">Go to the start page</a>
+      `);
+    } else {
+      render(html`
+        <div class="status-box status-box-problem" role="alert">
+          <p>${session?.mailDelivery === 'email'
+            ? 'This page only works with the sign-in link from your email.'
+            : "This page only works with a sign-in link. In this development build, the link appears in the terminal where StudyMate is running."}</p>
+          <a class="text-link" href="/login">Request a sign-in link</a>
+        </div>
+      `);
+    }
+  };
+
+  /**
+   * Hinweis unter der Adresse: Gast-Daten gehen mit, oder es wird das Konto gewechselt.
+   * @param {string} email
+   * @param {import('../session.js').SessionInfo | null} session
+   */
+  const noteFor = (email, session) => {
+    const user = session?.user;
+    if (user?.isGuest) {
+      return html`<p class="login-intro">What you saved as a guest is added to this account. If both have a test date
+        for the same module, the account's date stays.</p>`;
+    }
+    if (user && user.email !== email) {
+      return html`<p class="login-intro">You're currently signed in as <span class="break-anywhere">${user.email}</span>.
+        Signing in switches to the account above.</p>`;
+    }
+    return html``;
+  };
+
+  /** Adresse der Bereit-Ansicht (für ein späteres Nachführen des Hinweises) */
+  let readyEmail = '';
 
   /**
    * @param {string} email
    * @param {import('../session.js').SessionInfo | null} session
    */
   const showReady = (email, session) => {
-    const user = session?.user;
-    let note = html``;
-    if (user?.isGuest) {
-      note = html`<p class="login-intro">What you saved as a guest is added to this account. If both have a test date
-        for the same module, the account's date stays.</p>`;
-    } else if (user && user.email !== email) {
-      note = html`<p class="login-intro">You're currently signed in as <span class="break-anywhere">${user.email}</span>.
-        Signing in switches to the account above.</p>`;
-    }
+    readyEmail = email;
     render(html`
       <p class="login-intro" tabindex="-1" data-focus>You're about to sign in as <strong class="break-anywhere">${email}</strong> on this device.</p>
-      ${note}
+      <div class="confirm-note">${noteFor(email, session)}</div>
       <button class="btn btn-primary btn-lg login-submit" type="button" data-action="confirm">Sign in</button>
       <div class="login-status" role="alert"></div>
     `);
@@ -184,9 +195,10 @@ export function show(root) {
           return;
         }
         const code = landed?.searchParams.get('error');
+        // «Schon benutzt» kann auch heissen: Der erste Versuch hat geklappt, nur die Antwort fehlte
         if (res.status === 429) retryable(MESSAGES.rateLimit);
-        else if (code === 'INVALID_TOKEN' || code === 'EXPIRED_TOKEN') showProblem(MESSAGES.invalid);
         else if (await signedInAs(email)) finishSignIn();
+        else if (code === 'INVALID_TOKEN' || code === 'EXPIRED_TOKEN') showProblem(MESSAGES.invalid);
         else retryable(MESSAGES.failed);
       } catch {
         // Netz weg: Vielleicht hat das Einlösen geklappt und nur die Antwort fehlt; sonst gilt das
@@ -198,6 +210,7 @@ export function show(root) {
   };
 
   const check = async () => {
+    readyEmail = '';
     render(html`<p class="login-intro" tabindex="-1" data-focus>Checking your sign-in link…</p>`);
     try {
       const [email, session] = await Promise.all([emailForLink(token), sessionReady()]);
@@ -208,5 +221,19 @@ export function show(root) {
       if (root.contains(area)) showProblem(MESSAGES.offline, { newLink: false, retry: () => void check() });
     }
   };
-  void check();
+
+  // Kommt der Status erst später (Fehler beim Start) oder ändert er sich in einem anderen Tab,
+  // nur den Hinweis nachführen; Fokus und Knopf bleiben, wie sie sind
+  const onSession = () => {
+    if (!token) renderWithoutToken(currentSession());
+    else if (readyEmail) {
+      const note = area.querySelector('.confirm-note');
+      if (note instanceof HTMLElement) renderHtml(note, noteFor(readyEmail, currentSession()));
+    }
+  };
+  document.addEventListener(SESSION_EVENT, onSession);
+
+  if (token) void check();
+  else void sessionReady().then(renderWithoutToken);
+  return () => document.removeEventListener(SESSION_EVENT, onSession);
 }

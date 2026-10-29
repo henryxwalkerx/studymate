@@ -16,6 +16,8 @@ const ROUNDS_PATH = '/api/practice/rounds';
 const ROUND_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})$/;
 const ANSWERS_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/answers$/;
 
+const ExamDateBody = z.object({ examDate: z.string().nullable() }).strict();
+
 const StartRoundBody = z.object({
   module: z.string().regex(/^[1-9]\d{2}$/),
   objective: z.number().int().min(1).nullable().optional(),
@@ -35,6 +37,7 @@ const AnswerBody = z.object({
  * @property {string[]} trustedOrigins
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./modules/catalog.js').Catalog} catalog
+ * @property {() => number} [random] Zufall fürs Üben; ohne Angabe Math.random
  */
 
 class HttpError extends Error {
@@ -102,10 +105,14 @@ async function readJsonBody(req) {
  * Angemeldete Person (Konto oder Gast) oder null.
  * @param {ApiContext} app
  * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res erhält ein verlängertes Session-Cookie
  * @returns {Promise<{ id: string, isGuest: boolean, email: string | null } | null>}
  */
-async function currentUser(app, req) {
-  const session = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+async function currentUser(app, req, res) {
+  // Verlängert Better Auth die Session (höchstens einmal am Tag), muss das neue Cookie mit der
+  // Antwort mit; sonst liefe es 7 Tage nach dem Anmelden ab, obwohl die Session noch gilt.
+  const { headers, response: session } = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers), returnHeaders: true });
+  for (const cookie of headers?.getSetCookie?.() ?? []) res.appendHeader('Set-Cookie', cookie);
   if (!session) return null;
   const isGuest = Boolean(session.user.isAnonymous);
   return { id: String(session.user.id), isGuest, email: isGuest ? null : String(session.user.email) };
@@ -148,7 +155,7 @@ export async function handleApi(app, req, res, url) {
 
     if (url.pathname === '/api/session') {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       return sendJson(res, 200, { user: user && { isGuest: user.isGuest, email: user.email }, mailDelivery: app.mailer.delivery });
     }
 
@@ -164,7 +171,7 @@ export async function handleApi(app, req, res, url) {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
       const number = match[1];
       const { state, entry, module } = lookupModule(app, number);
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       return sendJson(res, 200, {
         number,
         state,
@@ -178,13 +185,14 @@ export async function handleApi(app, req, res, url) {
           objectives: module.objectives,
         },
         canSave: Boolean(user),
+        isGuest: Boolean(user?.isGuest),
         examDate: user ? getExamDate(app.db, user.id, number) : null,
       });
     }
 
     if (url.pathname === '/api/my-modules') {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       const modules = user ? listMyModules(app.db, user.id) : [];
       return sendJson(res, 200, {
         modules: modules.map((item) => ({ ...item, title: app.catalog.get(item.number)?.title ?? null })),
@@ -195,7 +203,7 @@ export async function handleApi(app, req, res, url) {
     if (match) {
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
       await readJsonBody(req);
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       if (lookupModule(app, match[1]).state !== 'ready') return sendJson(res, 404, { error: 'module_not_ready' });
       touchMyModule(app.db, user.id, match[1]);
@@ -206,14 +214,13 @@ export async function handleApi(app, req, res, url) {
     if (match) {
       if (req.method !== 'PUT') return methodNotAllowed(res, 'PUT');
       const body = await readJsonBody(req);
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       if (lookupModule(app, match[1]).state !== 'ready') return sendJson(res, 404, { error: 'module_not_ready' });
-      // Nur { examDate: "JJJJ-MM-TT" | null }: ein fehlendes oder falsch geschriebenes Feld löscht nichts
-      if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.hasOwn(body, 'examDate')) {
-        return sendJson(res, 400, { error: 'invalid_body' });
-      }
-      const examDate = body.examDate;
+      // Genau { examDate: "JJJJ-MM-TT" | null }: ein fehlendes oder falsch geschriebenes Feld löscht nichts
+      const parsed = ExamDateBody.safeParse(body);
+      if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
+      const examDate = parsed.data.examDate;
       if (examDate !== null && !isValidExamDate(examDate)) return sendJson(res, 400, { error: 'invalid_exam_date' });
       setExamDate(app.db, user.id, match[1], examDate);
       return sendJson(res, 200, { examDate });
@@ -224,7 +231,7 @@ export async function handleApi(app, req, res, url) {
       if (isRead) {
         const number = url.searchParams.get('module') ?? '';
         if (!/^[1-9]\d{2}$/.test(number)) return sendJson(res, 400, { error: 'invalid_module' });
-        const user = await currentUser(app, req);
+        const user = await currentUser(app, req, res);
         if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
         const { state, entry } = lookupModule(app, number);
         if (state !== 'ready' || !entry) return sendJson(res, 404, { error: 'module_not_ready' });
@@ -233,7 +240,7 @@ export async function handleApi(app, req, res, url) {
       if (req.method !== 'POST') return methodNotAllowed(res, 'GET, HEAD, POST');
       const parsed = StartRoundBody.safeParse(await readJsonBody(req));
       if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       const { state, entry, module } = lookupModule(app, parsed.data.module);
       if (state !== 'ready' || !entry || !module) return sendJson(res, 404, { error: 'module_not_ready' });
@@ -241,14 +248,15 @@ export async function handleApi(app, req, res, url) {
       if (objective !== null && !module.objectives.some((item) => item.number === objective)) {
         return sendJson(res, 400, { error: 'invalid_objective' });
       }
-      const started = startRound(app.db, { userId: user.id, number: parsed.data.module, version: entry.version, objective });
-      return sendJson(res, started.round ? 201 : 200, started);
+      const started = startRound(app.db, { userId: user.id, number: parsed.data.module, version: entry.version, objective, random: app.random });
+      // 201: neue Runde; 200: offene Runde mit derselben Auswahl geht weiter, oder keine Runde (mit Grund)
+      return sendJson(res, started.round && !started.resumed ? 201 : 200, started);
     }
 
     match = ROUND_PATH.exec(url.pathname);
     if (match) {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       const round = loadRound(app.db, user.id, match[1]);
       if (!round) return sendJson(res, 404, { error: 'round_not_found' });
@@ -260,9 +268,9 @@ export async function handleApi(app, req, res, url) {
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
       const parsed = AnswerBody.safeParse(await readJsonBody(req));
       if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
-      const user = await currentUser(app, req);
+      const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
-      const { status, body } = answerRound(app.db, { userId: user.id, roundId: match[1], ...parsed.data });
+      const { status, body } = answerRound(app.db, { userId: user.id, roundId: match[1], ...parsed.data, random: app.random });
       return sendJson(res, status, body);
     }
 

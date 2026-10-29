@@ -154,6 +154,7 @@ function sendFile(req, res, file) {
  * @property {string} origin z. B. http://127.0.0.1:4100
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./server/modules/catalog.js').Catalog} catalog
+ * @property {() => number} [random] Zufall fürs Üben (Auswahl, Mischen); nur Tests und Demo setzen ihn
  */
 
 /**
@@ -271,7 +272,7 @@ function listen(server, port, host) {
 /**
  * Startet StudyMate: Datenbank, Anmeldung, HTTP-Server.
  * @param {import('./server/config.js').Config} config
- * @param {{ mailer?: import('./server/mailer.js').Mailer }} [overrides] für Tests
+ * @param {{ mailer?: import('./server/mailer.js').Mailer, random?: () => number }} [overrides] für Tests und Demo
  */
 export async function startServer(config, overrides = {}) {
   const mailer = overrides.mailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
@@ -304,7 +305,7 @@ export async function startServer(config, overrides = {}) {
     console.warn(`Kein Modulkatalog unter ${config.catalogFile}: Module lassen sich nicht nachschlagen. Zuerst: node tools/build-catalog.js`);
   }
   handler = createRequestHandler({
-    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog,
+    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog, random: overrides.random,
   });
 
   const cleanup = () => {

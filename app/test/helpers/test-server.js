@@ -15,11 +15,12 @@ export const TEST_SECRET = 'test-secret-only-for-automated-tests-0123456789';
 export const FAILING_MAIL_PREFIX = 'mailer.fails.';
 
 /**
- * @param {{ catalogFile?: string }} [options] catalogFile: anderer Katalog (z. B. ein fehlender)
+ * @param {{ catalogFile?: string, random?: () => number }} [options] catalogFile: anderer Katalog
+ *   (z. B. ein fehlender); random: fester Zufall fürs Üben
  * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
  *   app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
  */
-export async function startTestServer({ catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json') } = {}) {
+export async function startTestServer({ catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random } = {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-test-'));
   const config = readConfig({
     STUDYMATE_PORT: '0',
@@ -30,6 +31,7 @@ export async function startTestServer({ catalogFile = path.join(import.meta.dirn
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
   const app = await startServer(config, {
+    random,
     mailer: {
       delivery: 'terminal',
       sendSignInLink: async (message) => {

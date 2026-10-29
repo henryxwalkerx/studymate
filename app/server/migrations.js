@@ -138,4 +138,14 @@ export const MIGRATIONS = [
       ) STRICT;
     `),
   },
+  {
+    version: 3,
+    name: 'Abgebrochene Runden',
+    up: (db) => db.exec(`
+      -- Pro Person und Modul gibt es höchstens eine offene Runde. Wer eine andere Auswahl startet,
+      -- bricht die offene ab: ohne Antworten wird sie gelöscht, sonst bleibt sie als abgebrochen
+      -- stehen (zählt nicht als beendet, z. B. für «gemeistert erst in einer späteren Runde»).
+      ALTER TABLE practice_round ADD COLUMN abandoned_at TEXT;
+    `),
+  },
 ];

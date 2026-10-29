@@ -37,7 +37,13 @@ Datenbank (`var/studymate.db`) und das Entwicklungs-Secret (`var/auth-secret`) l
 | `node tools/seed-dev-questions.js ../local/dev-questions/m123-v2.json` | Entwicklungsfragen laden («Development test questions – not reviewed»); im Betrieb gesperrt |
 | `node tools/play-round.js` | spielt Übungsrunden über die API mit synthetischen Testfragen und zeigt Wiederholung, Aufstieg und Rundenende |
 
-Die Lernregeln (Rundengrösse 10, höchstens 60 % vertraute Fragen, Wiederholung am Rundenende, «gemeistert» nach zwei richtigen Antworten in verschiedenen Runden, ein Fehler stuft zurück) stehen in `shared/practice-engine.js`. Die Auswahl der Fragen entspricht Lernfluss; `test/practice-engine.test.js` prüft das gegen den eingefrorenen Lernfluss-Code.
+Die Lernregeln stehen in `shared/practice-engine.js`:
+
+- Rundengrösse 10, höchstens 60 % vertraute Fragen, oft falsch beantwortete zuerst, Wiederholung am Rundenende, wenn danach noch mindestens zwei Fragen folgen. Die Auswahl entspricht Lernfluss; `test/practice-engine.test.js` prüft das gegen den eingefrorenen Lernfluss-Code.
+- «Gemeistert» nach zwei richtigen Antworten in verschiedenen Runden; die frühere muss ganz beendet sein (abgebrochene zählen nicht). Ein Fehler stuft eine Stufe zurück.
+- Pro Person und Modul gibt es höchstens eine offene Runde: gleiche Auswahl geht weiter, eine andere bricht die offene ab.
+- Lernfluss kennt nur eine Sitzung im Browser; StudyMate nimmt die letzten 12 Stunden als Sitzung. Nur Fehler daraus ordnen die Runde, und nur eine dort eben gesehene Lösung sperrt den Aufstieg.
+- Gemeisterte Fragen kommen wie in Lernfluss nicht mehr vor. Ob sie zur Auffrischung wiederkommen sollen (dann greift die Rückstufung auch dort), ist noch offen.
 
 ## Regeln
 

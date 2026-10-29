@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { GUEST_DATA_MERGES } from '../server/guests.js';
+import { GUEST_DATA_MERGES, moveGuestData } from '../server/guests.js';
 import { saveModule } from '../server/modules/store.js';
 import { activeQuestions, saveQuestions } from '../server/practice/questions.js';
 import { answerRound } from '../server/practice/rounds.js';
@@ -227,11 +227,14 @@ test('Stufen über mehrere Runden: «gemeistert» erst in einer späteren Runde,
   const one = await playRound(() => true);
   assert.equal(one.length, 10);
   assert.ok(one.every((entry) => entry.before === STAGE_NEW && entry.after === STAGE_FAMILIAR));
-  // Runde 2: höchstens 6 vertraute, dazu die 2 neuen, aufgefüllt mit vertrauten → richtig heisst gemeistert
+  // Runde 2: Frage 1 falsch, alles andere richtig. Die Erwartung folgt aus der Stufe vorher; welche
+  // Fragen die Auswahl trifft, ist Zufall (Frage 1 kann in Runde 1 gefehlt haben)
   const two = await playRound((n) => n !== 1);
   for (const entry of two.filter((e) => !e.retry)) {
-    if (entry.before === STAGE_FAMILIAR) assert.equal(entry.after, entry.n === 1 ? STAGE_NEW : STAGE_MASTERED, `Frage ${entry.n}`);
-    else assert.equal(entry.after, STAGE_FAMILIAR, `Frage ${entry.n}`);
+    const expected = entry.n === 1
+      ? Math.max(STAGE_NEW, entry.before - 1)
+      : (entry.before === STAGE_FAMILIAR ? STAGE_MASTERED : STAGE_FAMILIAR);
+    assert.equal(entry.after, expected, `Frage ${entry.n}: Stufe ${entry.before} → ${entry.after}`);
   }
   // Weiter, bis alles gemeistert ist; dann gibt es keine Runde mehr
   for (let i = 0; i < 8; i++) {
@@ -324,4 +327,212 @@ test('Fragen speichern: zod prüft, Handlungsziel muss existieren, gleiche Schl�
   assert.throws(() => saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'x', data: broken({ correct: 4 }) }));
   assert.throws(() => saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'x', data: { ...QUESTIONS_901, module: '903' } }), /nicht importiert/);
   assert.equal(activeQuestions(db, { number: '901', version: 2 }).length, 12, 'ungültige Sätze ändern nichts');
+});
+
+test('Mischen: Die richtige Option steht mal hier, mal dort; jede Reihenfolge ist eine Permutation von 0–3', async () => {
+  const cookie = await guestCookie();
+  /** @type {Set<number>} */
+  const places = new Set();
+  for (let i = 0; i < 6; i++) {
+    let { round } = (await start(cookie)).json;
+    if (!round) break;
+    while (round.current) {
+      places.add(correctChoice(round.current.options));
+      // Jede zweite falsch beantworten: so entstehen auch Wiederholungen
+      const choice = round.current.position % 2 ? wrongChoice(round.current.options) : correctChoice(round.current.options);
+      round = (await answer(cookie, round.id, round.current.position, choice)).json.round;
+    }
+  }
+  assert.deepEqual([...places].sort(), [0, 1, 2, 3], 'alle vier Plätze kommen vor');
+  const orders = server.app.db.prepare('SELECT option_order, is_retry FROM round_item').all();
+  assert.ok(orders.some((row) => row.is_retry === 1), 'auch Wiederholungen geprüft');
+  for (const row of orders) assert.deepEqual([...JSON.parse(String(row.option_order))].sort(), [0, 1, 2, 3]);
+});
+
+test('Konten getrennt: Wer alles gemeistert hat, ändert nichts an der Runde einer anderen Person', async () => {
+  const done = await guestCookie();
+  for (let i = 0; i < 10; i++) {
+    let { round } = (await start(done)).json;
+    if (!round) break;
+    while (round.current) round = (await answer(done, round.id, round.current.position, correctChoice(round.current.options))).json.round;
+  }
+  assert.deepEqual((await start(done)).json, { round: null, reason: 'all_mastered' });
+  const doneStates = () => server.app.db.prepare(`SELECT s.question_id, s.stage FROM question_state s
+    JOIN session ss ON ss.userId = s.user_id WHERE ss.token = ? ORDER BY s.question_id`).all(decodeURIComponent(done.split('=')[1].split('.')[0]));
+  const before = doneStates();
+  const other = await guestCookie();
+  const { round } = (await start(other)).json;
+  assert.equal(round.total, 10);
+  const res = await answer(other, round.id, 0, wrongChoice(round.current.options));
+  assert.equal(res.json.result.stageBefore, STAGE_NEW);
+  assert.deepEqual(doneStates(), before, 'die Stände der ersten Person bleiben');
+});
+
+test('Oft falsch beantwortete Fragen dieser Sitzung kommen in der nächsten Runde vor', async () => {
+  const cookie = await guestCookie();
+  let { round } = (await start(cookie)).json;
+  /** @type {Set<number>} */
+  const missed = new Set();
+  while (round.current) {
+    const n = questionNumber(round.current.prompt);
+    // Die ersten drei Fragen der Runde falsch (Wiederholungen dann richtig)
+    const wrong = !round.current.isRetry && round.current.position < 3;
+    if (wrong) missed.add(n);
+    round = (await answer(cookie, round.id, round.current.position, wrong ? wrongChoice(round.current.options) : correctChoice(round.current.options))).json.round;
+  }
+  const next = (await start(cookie)).json.round;
+  // 7 vertraute (davon 6 Plätze), 3 falsch beantwortete und 2 ungesehene neue: die 3 kommen zuerst
+  const items = server.app.db.prepare('SELECT q.prompt FROM round_item ri JOIN question q ON q.id = ri.question_id WHERE ri.round_id = ?').all(next.id);
+  const numbers = new Set(items.map((row) => questionNumber(String(row.prompt))));
+  for (const n of missed) assert.ok(numbers.has(n), `Frage ${n} fehlt in der nächsten Runde`);
+});
+
+test('Eine offene Runde pro Modul: gleiche Auswahl geht weiter, andere bricht ab (ohne Antworten gelöscht)', async () => {
+  const cookie = await guestCookie();
+  const first = await start(cookie);
+  assert.equal(first.status, 201);
+  const again = await start(cookie);
+  assert.equal(again.status, 200);
+  assert.equal(again.json.resumed, true);
+  assert.equal(again.json.round.id, first.json.round.id);
+
+  // Andere Auswahl ohne Antworten: die alte Runde verschwindet
+  const objective = await start(cookie, { module: '901', objective: 2 });
+  assert.equal(objective.status, 201);
+  assert.equal((await getRound(cookie, first.json.round.id)).status, 404);
+
+  // Mit Antwort: die alte bleibt als abgebrochen stehen und nimmt keine Antworten mehr an
+  const answered = objective.json.round;
+  await answer(cookie, answered.id, 0, correctChoice(answered.current.options));
+  const whole = await start(cookie);
+  assert.equal(whole.status, 201);
+  const old = (await getRound(cookie, answered.id)).json.round;
+  assert.equal(old.abandoned, true);
+  const late = await answer(cookie, answered.id, 1, 0);
+  assert.equal(late.status, 409);
+  assert.equal(late.json.error, 'round_abandoned');
+  const open = await request(server.port, 'GET', '/api/practice/rounds?module=901', { headers: { Cookie: cookie } });
+  assert.equal(open.json.round.id, whole.json.round.id);
+  const extra = await start(cookie, { module: '901', extra: true });
+  assert.equal(extra.status, 400, 'Zusatzfelder beim Start werden abgelehnt');
+});
+
+/**
+ * Person und Runden mit fester Reihenfolge direkt in der Datenbank (ungemischte Optionen: richtig ist 0).
+ * @param {string} userId
+ */
+function fixedRounds(userId) {
+  const db = server.app.db;
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous)
+    VALUES (?, '', ?, 0, ?, ?, 1)`).run(userId, `${userId}@anon.invalid`, now, now);
+  const ids = new Map(activeQuestions(db, { number: '901', version: 2 }).map((q) => [questionNumber(q.prompt), q.id]));
+  return {
+    /** @param {number[]} numbers */
+    make(numbers) {
+      const id = randomUUID().replaceAll('-', '').slice(0, 22);
+      db.prepare(`INSERT INTO practice_round (id, user_id, module_number, module_version, objective_number, created_at)
+        VALUES (?, ?, '901', 2, NULL, ?)`).run(id, userId, now);
+      numbers.forEach((n, position) => db.prepare(`INSERT INTO round_item (round_id, position, question_id, is_retry, option_order)
+        VALUES (?, ?, ?, 0, '[0,1,2,3]')`).run(id, position, Number(ids.get(n))));
+      return id;
+    },
+    /** @param {string} roundId @param {boolean[]} answers */
+    play(roundId, answers) {
+      return answers.map((right, position) => {
+        const { status, body } = answerRound(db, { userId, roundId, position, choice: right ? 0 : 1, clientId: randomUUID() });
+        assert.equal(status, 200, JSON.stringify(body));
+        const result = /** @type {any} */ (body.result);
+        return { n: questionNumber(result.prompt), before: result.stageBefore, after: result.stageAfter, repeats: result.repeatsLater };
+      });
+    },
+  };
+}
+
+test('«Gemeistert» nicht über Abbrechen und neu Starten: zählt erst nach einer beendeten Runde', () => {
+  const db = server.app.db;
+  const rounds = fixedRounds('abandon-user');
+  const a = rounds.make([1, 2, 3]);
+  assert.deepEqual(rounds.play(a, [true]).map((e) => [e.before, e.after]), [[STAGE_NEW, STAGE_FAMILIAR]]);
+  db.prepare('UPDATE practice_round SET abandoned_at = ? WHERE id = ?').run(new Date().toISOString(), a);
+  // Gleich in einer neuen Runde wieder richtig: bleibt vertraut, die Zählung beginnt neu
+  const b = rounds.make([1, 2, 3]);
+  const inB = rounds.play(b, [true, true, true]);
+  assert.deepEqual([inB[0].before, inB[0].after], [STAGE_FAMILIAR, STAGE_FAMILIAR]);
+  // B ist beendet: in der nächsten Runde gemeistert
+  const c = rounds.make([1]);
+  assert.deepEqual(rounds.play(c, [true]).map((e) => [e.before, e.after]), [[STAGE_FAMILIAR, STAGE_MASTERED]]);
+});
+
+test('Wiederholung über die API: falsch an drittletzter Stelle kommt wieder, an vorletzter nicht', () => {
+  const rounds = fixedRounds('retry-user');
+  const third = rounds.play(rounds.make([1, 2, 3, 4]), [true, false, true, true]);
+  assert.equal(third[1].repeats, true);
+  const second = rounds.play(rounds.make([5, 6, 7, 8]), [true, true, false, true]);
+  assert.equal(second[2].repeats, false);
+});
+
+test('Geänderte Optionen sind eine neue Frage: offene Runden bewerten weiter gegen das Gezeigte; Zurückgezogenes kommt nicht wieder', async () => {
+  const db = server.app.db;
+  const cookie = await guestCookie();
+  const { round } = (await start(cookie, { module: '901', objective: 1 })).json;
+  const shown = round.current;
+  const n = questionNumber(shown.prompt);
+  const changed = { ...QUESTIONS_901, questions: QUESTIONS_901.questions.map((q) => (q.key === `t${n}`
+    ? { ...q, options: [q.options[1], q.options[0], q.options[2], q.options[3]], correct: 1 } : q)) };
+  saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'test:901-2', data: changed });
+  try {
+    // Die gezeigte Fassung gilt: richtig bleibt «Richtige Antwort n»
+    const res = await answer(cookie, round.id, 0, wrongChoice(shown.options));
+    assert.equal(res.json.result.correct, false);
+    assert.equal(res.json.result.options[res.json.result.correctChoice], `Richtige Antwort ${n}`);
+    assert.equal(res.json.result.repeatsLater, false, 'die alte Fassung ist zurückgezogen: keine Wiederholung');
+    const versions = db.prepare("SELECT id, retired_at FROM question WHERE source_key LIKE ? ORDER BY id").all(`test:901-2:t${n}%`);
+    assert.equal(versions.length, 2);
+    assert.ok(versions[0].retired_at, 'alte Fassung zurückgezogen');
+    assert.equal(versions[1].retired_at, null);
+  } finally {
+    saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'test:901-2', data: QUESTIONS_901 });
+  }
+});
+
+test('Nur Fragen in der Sprache der Handlungsziele (Deutsch)', () => {
+  const db = server.app.db;
+  const english = { ...QUESTIONS_901, language: /** @type {const} */ ('en'), questions: [{ ...QUESTIONS_901.questions[0], key: 'english' }] };
+  saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'test-en:901-2', data: english });
+  const german = activeQuestions(db, { number: '901', version: 2 });
+  const englishRow = db.prepare("SELECT id FROM question WHERE source_key = 'test-en:901-2:english'").get();
+  assert.ok(englishRow);
+  assert.equal(german.some((q) => q.id === Number(englishRow.id)), false);
+  assert.equal(activeQuestions(db, { number: '901', version: 2, language: 'en' }).length, 1);
+});
+
+test('Übernahme Gast → Konto bei gleicher Frage und gleicher Browser-Kennung: nichts geht verloren', () => {
+  const db = server.app.db;
+  const now = new Date().toISOString();
+  const insertUser = db.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous) VALUES (?, '', ?, 0, ?, ?, ?)`);
+  insertUser.run('merge-practice-guest', 'merge-practice-guest@anon.invalid', now, now, 1);
+  insertUser.run('merge-practice-user', 'merge.practice@stu.gbchur.ch', now, now, 0);
+  const qid = activeQuestions(db, { number: '901', version: 2 })[0].id;
+  const state = db.prepare('INSERT INTO question_state (user_id, question_id, stage, familiar_round, misses, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+  state.run('merge-practice-user', qid, STAGE_FAMILIAR, 'konto-runde', 0, now);
+  state.run('merge-practice-guest', qid, STAGE_NEW, null, 1, now);
+  const roundRow = db.prepare(`INSERT INTO practice_round (id, user_id, module_number, module_version, created_at) VALUES (?, ?, '901', 2, ?)`);
+  roundRow.run('merge-round-user-000001', 'merge-practice-user', now);
+  roundRow.run('merge-round-guest-00001', 'merge-practice-guest', now);
+  const item = db.prepare(`INSERT INTO round_item (round_id, position, question_id, is_retry, option_order) VALUES (?, 0, ?, 0, '[0,1,2,3]')`);
+  item.run('merge-round-user-000001', qid);
+  item.run('merge-round-guest-00001', qid);
+  const answerRow = db.prepare(`INSERT INTO answer (user_id, client_id, round_id, position, question_id, chosen_option, correct, stage_before,
+    stage_after, repeat_added, answered_at) VALUES (?, 'gleiche-kennung', ?, 0, ?, 0, 1, 0, 1, 0, ?)`);
+  answerRow.run('merge-practice-user', 'merge-round-user-000001', qid, now);
+  answerRow.run('merge-practice-guest', 'merge-round-guest-00001', qid, now);
+
+  assert.equal(moveGuestData(db, 'merge-practice-guest', 'merge-practice-user'), true);
+  const merged = db.prepare('SELECT stage, familiar_round, misses FROM question_state WHERE user_id = ? AND question_id = ?').get('merge-practice-user', qid);
+  assert.deepEqual({ ...merged }, { stage: STAGE_FAMILIAR, familiar_round: 'konto-runde', misses: 1 }, 'höhere Stufe gilt, Fehler zählen zusammen');
+  const answers = db.prepare("SELECT client_id FROM answer WHERE user_id = 'merge-practice-user' ORDER BY id").all().map((row) => String(row.client_id));
+  assert.equal(answers.length, 2, 'beide Antworten sind beim Konto');
+  assert.equal(answers[0], 'gleiche-kennung');
+  assert.match(answers[1], /^gleiche-kennung:g\d+$/);
 });

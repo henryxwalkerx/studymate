@@ -66,7 +66,11 @@ test('Nachschlagen: vorbereitet, ohne Beschreibung, ausserhalb des Pilots, unbek
   assert.deepEqual(ready.module.objectives.map((/** @type {{ number: number }} */ o) => o.number), [1, 2, 3]);
   assert.equal(ready.officialUrl, 'https://www.modulbaukasten.ch/module/901/2/de-DE');
   assert.equal(ready.canSave, false);
+  assert.equal(ready.isGuest, false);
   assert.equal(ready.examDate, null);
+  // Mit Gast-Session: speichern möglich, und die Seite erfährt, dass es ein Gast ist (für den Hinweis)
+  const asGuest = await lookup('901', await guestCookie());
+  assert.deepEqual([asGuest.canSave, asGuest.isGuest], [true, true]);
 
   const notPrepared = await lookup('902');
   assert.equal(notPrepared.state, 'not_prepared');

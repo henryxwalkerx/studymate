@@ -23,6 +23,8 @@ let firstLoad = null;
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studymate-auth') : null;
 /** Weitere Versuche, wenn der Status beim Start nicht geladen werden kann */
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+/** Ereignis an document, sobald sich der bekannte Status ändert (Seiten, die darauf warten) */
+export const SESSION_EVENT = 'studymate:session';
 
 /** @returns {Promise<SessionInfo>} */
 export async function loadSession() {
@@ -60,6 +62,16 @@ export function describeSession(session) {
 
 /** @param {SessionInfo | null} session */
 const identity = (session) => (session?.user ? (session.user.isGuest ? 'guest' : `user:${session.user.email}`) : 'none');
+
+/**
+ * Text für einen gescheiterten Versuch, als Gast weiterzumachen (Fehler aus continueAsGuest).
+ * @param {unknown} error
+ */
+export function guestErrorText(error) {
+  const status = /** @type {{ status?: number }} */ (error)?.status;
+  if (status === 429) return 'There are too many sign-in requests right now. Wait a minute, then try again.';
+  return status ? 'Something went wrong. Try again.' : "StudyMate can't be reached. Check your connection and try again.";
+}
 
 /** Sagt den anderen Tabs, dass sich die Anmeldung geändert hat. */
 export function announceAuthChange() {
@@ -154,20 +166,42 @@ export function setupAccount({ onIdentityChange }) {
   });
 
   let started = false;
-  /** Status neu laden; nur wenn sich die Person geändert hat: Kopfzeile und Seite neu, Meldung */
-  const refresh = async () => {
-    if (!started) return;
-    const before = known ? identity(current) : null;
-    try {
-      await loadSession();
-    } catch {
-      return;
-    }
-    if (identity(current) === before) return;
+  /** @type {Promise<void> | null} */
+  let inFlight = null;
+
+  /** Kopfzeile neu; lag der Fokus darin (z. B. auf «Sign out»), geht er auf das neue Bedienelement */
+  const redrawAccount = () => {
+    const hadFocus = Boolean(slot?.contains(document.activeElement));
     renderAccount();
-    onIdentityChange();
-    // Erster Erfolg nach einem Fehler beim Start: neu zeichnen, aber nichts melden
-    if (before !== null) showNotice(describeSession(current));
+    const target = slot?.querySelector('a, button');
+    if (hadFocus && target instanceof HTMLElement) target.focus();
+  };
+
+  /**
+   * Status neu laden. Nur wenn sich die Person geändert hat: Kopfzeile, Seite und Meldung neu.
+   * War der Status bisher unbekannt (Fehler beim Start), nur die Kopfzeile: Die Seite ist schon da,
+   * Eingaben und Bestätigungen darauf bleiben; Seiten, die auf den Status warten, hören auf
+   * SESSION_EVENT. Gleichzeitige Anlässe (online und sichtbar) teilen sich einen Abruf.
+   */
+  const refresh = () => {
+    if (!started) return Promise.resolve();
+    inFlight ??= (async () => {
+      const before = known ? identity(current) : null;
+      try {
+        await loadSession();
+      } catch {
+        return;
+      }
+      if (identity(current) === before) return;
+      redrawAccount();
+      document.dispatchEvent(new CustomEvent(SESSION_EVENT));
+      if (before === null) return;
+      onIdentityChange();
+      showNotice(describeSession(current));
+    })().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
   };
   channel?.addEventListener('message', () => void refresh());
   document.addEventListener('visibilitychange', () => {

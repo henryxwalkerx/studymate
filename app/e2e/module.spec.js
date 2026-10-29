@@ -312,3 +312,27 @@ test('Ohne Modulkatalog: ehrlicher Hinweis statt «Check the number»', async ({
   await expect(page.getByText("StudyMate's module list isn't available right now, so M123 can't be looked up. Try again later.")).toBeVisible();
   await expect(page.getByText(/Check the number/)).toHaveCount(0);
 });
+
+test('Screenreader: Nach dem Laden bekommt eine neue Überschrift den Fokus (wird angesagt)', async ({ page }) => {
+  await page.goto(STUDYMATE_TEST_URL);
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route('**/api/modules/901', async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  await page.getByRole('textbox', { name: 'Module number' }).fill('901');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Looking up M901');
+  await expect(heading).toBeFocused();
+  // Das Element merken (ein Attribut ginge nicht: die neue Überschrift übernimmt die Attribute)
+  await page.evaluate(() => { /** @type {any} */ (window).loadingHeading = document.querySelector('h1'); });
+  release();
+  await expect(heading).toHaveText('M901 - Testmodul Serverdienste einrichten');
+  await expect(heading).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement === /** @type {any} */ (window).loadingHeading), 'neues Element').toBe(false);
+});

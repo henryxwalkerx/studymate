@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { LERNFLUSS_DIR } from '../server/protect-lernfluss.js';
 import {
-  FAMILIAR_SHARE, RETRY_GAP, ROUND_SIZE, STAGE_FAMILIAR, STAGE_MASTERED, STAGE_NEW,
+  FAMILIAR_SHARE, RETRY_GAP, ROUND_SIZE, SESSION_WINDOW_MS, STAGE_FAMILIAR, STAGE_MASTERED, STAGE_NEW,
   nextStage, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
 } from '../shared/practice-engine.js';
 
@@ -132,19 +132,21 @@ test('Wiederholung am Rundenende: einmal, nur mit mindestens zwei folgenden Frag
   assert.equal(repeatsLater({ isRetry: true, remainingAfter: 5 }), false, 'eine Wiederholung kommt nicht nochmals');
 });
 
-test('Aufstiegssperre: Lösung eben gesehen heisst letzte Antwort falsch und weniger als zwei Antworten seither', () => {
+test('Aufstiegssperre: letzte Antwort falsch, in dieser Sitzung und weniger als zwei Antworten seither', () => {
   assert.equal(solutionJustSeen({ lastWasWrong: true, answersSince: 0 }), true);
   assert.equal(solutionJustSeen({ lastWasWrong: true, answersSince: 1 }), true);
   assert.equal(solutionJustSeen({ lastWasWrong: true, answersSince: 2 }), false);
   assert.equal(solutionJustSeen({ lastWasWrong: false, answersSince: 0 }), false);
+  assert.equal(solutionJustSeen({ lastWasWrong: true, answersSince: 0, inSession: false }), false, 'Fehler von gestern sperrt nicht');
+  assert.equal(SESSION_WINDOW_MS, 12 * 60 * 60_000);
 });
 
-test('F10: Stufen – richtig steigt, «gemeistert» erst in einer späteren Runde, falsch stuft zurück', () => {
-  const answer = { correct: true, isRetry: false, justSeen: false, round: 'r1' };
+test('F10: Stufen – richtig steigt, «gemeistert» erst nach einer beendeten früheren Runde, falsch stuft zurück', () => {
+  const answer = { correct: true, isRetry: false, justSeen: false, round: 'r1', familiarRoundDone: false };
   const familiar = nextStage({ stage: STAGE_NEW, familiarRound: null }, answer);
   assert.deepEqual(familiar, { stage: STAGE_FAMILIAR, familiarRound: 'r1' });
   assert.deepEqual(nextStage(familiar, answer), familiar, 'dieselbe Runde: noch nicht gemeistert');
-  const mastered = nextStage(familiar, { ...answer, round: 'r2' });
+  const mastered = nextStage(familiar, { ...answer, round: 'r2', familiarRoundDone: true });
   assert.deepEqual(mastered, { stage: STAGE_MASTERED, familiarRound: 'r1' });
   assert.deepEqual(nextStage(mastered, { ...answer, round: 'r3' }), mastered, 'gemeistert bleibt gemeistert');
 
@@ -156,11 +158,20 @@ test('F10: Stufen – richtig steigt, «gemeistert» erst in einer späteren Run
   assert.deepEqual(nextStage({ stage: STAGE_NEW, familiarRound: null }, wrong), { stage: STAGE_NEW, familiarRound: null }, 'nie unter 0');
 });
 
+test('F10: Runde abgebrochen statt beendet – kein «gemeistert», die Zählung beginnt mit der jetzigen Runde neu', () => {
+  const familiar = { stage: STAGE_FAMILIAR, familiarRound: 'abgebrochen' };
+  const restarted = nextStage(familiar, { correct: true, isRetry: false, justSeen: false, round: 'r2', familiarRoundDone: false });
+  assert.deepEqual(restarted, { stage: STAGE_FAMILIAR, familiarRound: 'r2' });
+  assert.deepEqual(nextStage(restarted, { correct: true, isRetry: false, justSeen: false, round: 'r3', familiarRoundDone: true }),
+    { stage: STAGE_MASTERED, familiarRound: 'r2' });
+});
+
 test('F10: Wiederholung und eben gesehene Lösung zählen nicht für den Aufstieg', () => {
   const state = { stage: STAGE_NEW, familiarRound: null };
-  assert.deepEqual(nextStage(state, { correct: true, isRetry: true, justSeen: false, round: 'r1' }), state);
-  assert.deepEqual(nextStage(state, { correct: true, isRetry: false, justSeen: true, round: 'r1' }), state);
+  const base = { round: 'r1', familiarRoundDone: false };
+  assert.deepEqual(nextStage(state, { ...base, correct: true, isRetry: true, justSeen: false }), state);
+  assert.deepEqual(nextStage(state, { ...base, correct: true, isRetry: false, justSeen: true }), state);
   // Falsch zählt aber auch bei einer Wiederholung
-  assert.deepEqual(nextStage({ stage: STAGE_FAMILIAR, familiarRound: 'r0' }, { correct: false, isRetry: true, justSeen: false, round: 'r1' }),
+  assert.deepEqual(nextStage({ stage: STAGE_FAMILIAR, familiarRound: 'r0' }, { ...base, correct: false, isRetry: true, justSeen: false }),
     { stage: STAGE_NEW, familiarRound: null });
 });

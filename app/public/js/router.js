@@ -13,8 +13,10 @@ import * as notFound from './views/not-found.js';
 /**
  * @typedef {object} View
  * @property {string} title Titel im Browser-Tab
- * @property {(root: HTMLElement, params: Record<string, string>) => (void | (() => void))} show
- *   zeichnet die Seite und gibt optional eine Aufräumfunktion zurück
+ * @property {(root: HTMLElement, params: Record<string, string>, options: { refresh: boolean }) => (void | (() => void))} show
+ *   zeichnet die Seite und gibt optional eine Aufräumfunktion zurück. refresh: dieselbe Seite neu
+ *   (z. B. nach An- oder Abmelden in einem anderen Tab); sie darf den alten Inhalt bis zur neuen
+ *   Antwort stehen lassen und die Scrollposition behalten
  */
 
 /** @type {Record<string, View>} */
@@ -44,10 +46,10 @@ function markCurrentLinks() {
 }
 
 /**
- * @param {{ focus: boolean, scroll?: boolean }} options focus: Überschrift fokussieren;
- *   scroll: nach oben (Standard wie focus; beim Neuzeichnen für andere Tabs nicht)
+ * @param {{ focus: boolean, scroll?: boolean, refresh?: boolean }} options focus: Überschrift
+ *   fokussieren; scroll: nach oben (Standard wie focus); refresh: dieselbe Seite neu zeichnen
  */
-function showCurrent({ focus, scroll = focus }) {
+function showCurrent({ focus, scroll = focus, refresh = false }) {
   const root = document.getElementById('app');
   if (!root) return;
   const previousCleanup = cleanup;
@@ -60,7 +62,7 @@ function showCurrent({ focus, scroll = focus }) {
   const view = match ? VIEWS[match.name] : notFound;
   document.title = view.title === 'StudyMate' ? 'StudyMate' : `${view.title} · StudyMate`;
   try {
-    cleanup = view.show(root, match?.params ?? {});
+    cleanup = view.show(root, match?.params ?? {}, { refresh });
   } catch (error) {
     // Ein Fehler in einer Ansicht darf keine halbe Seite hinterlassen
     console.error(error);
@@ -87,7 +89,7 @@ function showCurrent({ focus, scroll = focus }) {
  */
 export function refreshView() {
   const root = document.getElementById('app');
-  showCurrent({ focus: Boolean(root?.contains(document.activeElement)), scroll: false });
+  showCurrent({ focus: Boolean(root?.contains(document.activeElement)), scroll: false, refresh: true });
 }
 
 /** @param {string} path Pfad mit Query und Sprungmarke */

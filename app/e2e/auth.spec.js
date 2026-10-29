@@ -294,3 +294,97 @@ test('Kopfzeile: Scheitert der erste Statusabruf, bleibt sie leer und füllt sic
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('#account').getByRole('link', { name: 'Sign in' })).toBeVisible();
 });
+
+test('Bestätigungsseite: «Try again» per Tastatur nach einem Netzfehler, der Fokus landet auf der Adresse', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'retry-focus');
+  const link = await requestLink(page, email);
+  let fail = true;
+  await page.route('**/api/sign-in-link', (route) => (fail ? route.abort('internetdisconnected') : route.continue()));
+  await page.goto(link);
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  fail = false;
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  const intro = page.getByText(`You're about to sign in as ${email} on this device.`);
+  await expect(intro).toBeVisible();
+  await expect(intro).toBeFocused();
+});
+
+test('Angemeldet, Status noch unterwegs: Absenden auf /login schickt keinen Link, sondern sagt «already signed in»', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'slow-status');
+  await signIn(page, email);
+  await page.route('**/api/session', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue().catch(() => {});
+  });
+  await page.goto(`${STUDYMATE_TEST_URL}/login`);
+  const typed = uniqueEmail(testInfo, 'not-sent');
+  await page.getByRole('textbox', { name: 'School email' }).fill(typed);
+  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're already signed in");
+  expect(lastSignInLink(typed), 'kein Link verschickt').toBeNull();
+});
+
+test('Kopfzeile: Tab wird wieder sichtbar, niemand hat gewechselt – der Fokus bleibt auf «Sign out»', async ({ page }, testInfo) => {
+  await signIn(page, uniqueEmail(testInfo, 'visible'));
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  await signOut.focus();
+  const sessionCall = page.waitForResponse('**/api/session');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await sessionCall;
+  await page.waitForTimeout(100);
+  await expect(signOut).toBeFocused();
+});
+
+test('Statusabruf scheitert beim Start: Der spätere Erfolg lässt Eingabe und Fokus stehen', async ({ page }) => {
+  let failing = true;
+  await page.route('**/api/session', (route) => (failing ? route.abort('internetdisconnected') : route.continue()));
+  await page.goto(STUDYMATE_TEST_URL);
+  const input = page.getByRole('textbox', { name: 'Module number' });
+  await input.fill('M90');
+  await input.focus();
+  failing = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#account').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(input).toHaveValue('M90');
+  await expect(input).toBeFocused();
+});
+
+test('Abmelden im anderen Tab, Fokus im Datumsfeld: Die Seite zeichnet neu, Fokus auf der Überschrift, kein Sprung nach oben', async ({ page, context }, testInfo) => {
+  await signIn(page, uniqueEmail(testInfo, 'focus-tab'));
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 375, height: 500 });
+  await other.goto(`${STUDYMATE_TEST_URL}/module/901`);
+  const dateInput = other.getByLabel('Date of your next test in M901');
+  await dateInput.focus();
+  const scrolled = await other.evaluate(() => window.scrollY);
+  expect(scrolled, 'Datumsfeld liegt weiter unten').toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(other.getByRole('region', { name: 'Next test' })).toContainText('Sign in or continue as a guest');
+  await expect(other.getByRole('heading', { level: 1 })).toBeFocused();
+  expect(await other.evaluate(() => window.scrollY), 'Scrollposition bleibt').toBeGreaterThan(0);
+});
+
+test('«Continue without signing in», dann gleich Zurück: Die Modulseite kennt danach den Gast', async ({ page }) => {
+  await page.goto(`${STUDYMATE_TEST_URL}/module/901`);
+  await expect(page.getByRole('region', { name: 'Next test' })).toContainText('Sign in or continue as a guest');
+  await page.locator('#account').getByRole('link', { name: 'Sign in' }).click();
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = () => resolve(undefined);
+  });
+  await page.route('**/api/auth/sign-in/anonymous', async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  await page.getByRole('link', { name: 'Continue without signing in' }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/module/901`);
+  release();
+  await expect(page.getByLabel('Date of your next test in M901')).toBeVisible();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/module/901`);
+  await expect(page.getByText('Guest', { exact: true })).toBeAttached();
+});

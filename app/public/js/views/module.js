@@ -7,7 +7,7 @@ import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
 import { moduleLabel } from '../../../shared/modules.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
-import { continueAsGuest, currentSession, describeSession } from '../session.js';
+import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
 
 export const title = 'Module';
 
@@ -22,6 +22,7 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {string | null} catalogTitle
  * @property {{ title: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
  * @property {boolean} canSave
+ * @property {boolean} isGuest
  * @property {string | null} examDate
  */
 
@@ -58,50 +59,70 @@ const officialLink = (url, text) => (url
 /**
  * @param {HTMLElement} root
  * @param {Record<string, string>} params
+ * @param {{ refresh?: boolean }} [options] refresh: alter Inhalt bleibt bis zur Antwort stehen
  */
-export function show(root, params) {
+export function show(root, params, { refresh = false } = {}) {
   const number = params.id;
   const label = moduleLabel(number);
   const controller = new AbortController();
   document.title = `${label} · StudyMate`;
 
-  renderHtml(root, html`
-    <div class="page module-page">
-      <a class="back-link" href="/">Start page</a>
-      <h1 class="display-title module-title" tabindex="-1">Looking up ${label}</h1>
-      <p class="lead module-status" role="status">${LOADING_TEXT}</p>
-      <p class="search-message search-error module-alert" role="alert"></p>
-      <div class="module-body"></div>
-    </div>
-  `);
-  const heading = /** @type {HTMLElement} */ (root.querySelector('h1'));
-  const status = /** @type {HTMLElement} */ (root.querySelector('.module-status'));
-  const alert = /** @type {HTMLElement} */ (root.querySelector('.module-alert'));
-  const body = /** @type {HTMLElement} */ (root.querySelector('.module-body'));
+  const drawFrame = () => {
+    renderHtml(root, html`
+      <div class="page module-page">
+        <a class="back-link" href="/">Start page</a>
+        <h1 class="display-title module-title" tabindex="-1">Looking up ${label}</h1>
+        <p class="lead module-status" role="status">${LOADING_TEXT}</p>
+        <p class="search-message search-error module-alert" role="alert"></p>
+        <div class="module-body"></div>
+      </div>
+    `);
+    return {
+      heading: /** @type {HTMLElement} */ (root.querySelector('h1')),
+      status: /** @type {HTMLElement} */ (root.querySelector('.module-status')),
+      alert: /** @type {HTMLElement} */ (root.querySelector('.module-alert')),
+      body: /** @type {HTMLElement} */ (root.querySelector('.module-body')),
+    };
+  };
+  // Beim Neuzeichnen für einen anderen Tab steht der alte Inhalt, bis die Antwort da ist
+  let frame = refresh ? null : drawFrame();
 
   /**
-   * Neuer Zustand. Lag der Fokus im alten Inhalt (z. B. auf «Try again»), geht er auf die
-   * Überschrift statt verloren; die Überschrift selbst bleibt dasselbe Element.
+   * Neuer Zustand. Die Überschrift wird ein neues Element: Hatte die alte den Fokus (oder lag er
+   * im alten Inhalt, z. B. auf «Try again»), bekommt ihn die neue, und Screenreader sagen sie an.
    * @param {PageState} state
    */
   const setState = (state) => {
-    const hadFocus = body.contains(document.activeElement);
+    let hadFocus;
+    /** @type {number | null} */
+    let keepScroll = null;
+    if (!frame) {
+      hadFocus = root.contains(document.activeElement);
+      keepScroll = window.scrollY;
+      frame = drawFrame();
+    } else {
+      hadFocus = frame.body.contains(document.activeElement) || document.activeElement === frame.heading;
+    }
+    const heading = /** @type {HTMLElement} */ (frame.heading.cloneNode(false));
     renderHtml(heading, state.heading);
-    status.textContent = state.status ?? '';
-    alert.textContent = state.alert ?? '';
-    renderHtml(body, state.body ?? html``);
-    if (hadFocus) heading.focus();
+    frame.heading.replaceWith(heading);
+    frame.heading = heading;
+    frame.status.textContent = state.status ?? '';
+    frame.alert.textContent = state.alert ?? '';
+    renderHtml(frame.body, state.body ?? html``);
+    if (hadFocus) heading.focus({ preventScroll: keepScroll !== null });
+    if (keepScroll !== null) window.scrollTo({ top: keepScroll, left: 0, behavior: 'instant' });
   };
 
   /** @param {{ focusDate?: boolean }} [options] */
   const load = async (options = {}) => {
-    setState({ heading: html`Looking up ${label}`, status: LOADING_TEXT });
+    if (frame) setState({ heading: html`Looking up ${label}`, status: LOADING_TEXT });
     try {
       const res = await fetch(`/api/modules/${number}`, { cache: 'no-store', signal: controller.signal });
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const data = /** @type {ModuleLookup} */ (await res.json());
       if (data.state === 'ready' && data.module) {
-        showDashboard({ body, setState, data, label, signal: controller.signal, focusDate: options.focusDate ?? false, reload: load });
+        showDashboard({ root, setState, data, label, signal: controller.signal, focusDate: options.focusDate ?? false, reload: load });
       } else {
         showUnavailable(setState, data, label);
       }
@@ -114,7 +135,7 @@ export function show(root, params) {
         alert: "StudyMate can't be reached. Check your connection and try again.",
         body: html`<div class="module-actions"><button class="btn btn-secondary" type="button" data-action="retry">Try again</button></div>`,
       });
-      body.querySelector('[data-action="retry"]')?.addEventListener('click', () => void load());
+      root.querySelector('[data-action="retry"]')?.addEventListener('click', () => void load());
     }
   };
   void load();
@@ -149,7 +170,7 @@ function showUnavailable(setState, data, label) {
 
 /**
  * @param {object} options
- * @param {HTMLElement} options.body
+ * @param {HTMLElement} options.root Seite (Teile werden nach dem Zeichnen darin gesucht)
  * @param {(state: PageState) => void} options.setState
  * @param {ModuleLookup} options.data
  * @param {string} options.label
@@ -157,11 +178,12 @@ function showUnavailable(setState, data, label) {
  * @param {boolean} options.focusDate Fokus ins Datumsfeld (nach «Continue as a guest»)
  * @param {(options?: { focusDate?: boolean }) => Promise<void>} options.reload
  */
-function showDashboard({ body, setState, data, label, signal, focusDate, reload }) {
+function showDashboard({ root, setState, data, label, signal, focusDate, reload }) {
   const module = /** @type {NonNullable<ModuleLookup['module']>} */ (data.module);
   const count = module.objectives.length;
   const range = examDateRange();
-  const isGuest = Boolean(currentSession()?.user?.isGuest);
+  // Vom Server zusammen mit dem Modul: stimmt auch, wenn der Anmeldestatus im Browser noch lädt
+  const isGuest = data.isGuest;
   setState({
     heading: headingText(label, module.title),
     body: html`
@@ -209,8 +231,8 @@ function showDashboard({ body, setState, data, label, signal, focusDate, reload 
 
   if (!data.canSave) {
     // Gast direkt hier: danach erscheint das Datumsfeld, und der Fokus steht darin
-    const guestButton = /** @type {HTMLButtonElement} */ (body.querySelector('[data-action="guest"]'));
-    const guestError = /** @type {HTMLElement} */ (body.querySelector('#guest-error'));
+    const guestButton = /** @type {HTMLButtonElement} */ (root.querySelector('[data-action="guest"]'));
+    const guestError = /** @type {HTMLElement} */ (root.querySelector('#guest-error'));
     guestButton.addEventListener('click', async () => {
       if (guestButton.getAttribute('aria-disabled') === 'true') return;
       // aria-disabled statt disabled: Der Fokus bleibt auf dem Knopf
@@ -226,10 +248,7 @@ function showDashboard({ body, setState, data, label, signal, focusDate, reload 
         if (signal.aborted) return;
         guestButton.removeAttribute('aria-disabled');
         guestButton.textContent = 'Continue as a guest';
-        const status = /** @type {{ status?: number }} */ (error)?.status;
-        guestError.textContent = status === 429
-          ? 'There are too many requests right now. Wait a minute, then try again.'
-          : "StudyMate can't be reached. Check your connection and try again.";
+        guestError.textContent = guestErrorText(error);
       }
     });
     return;
@@ -240,10 +259,10 @@ function showDashboard({ body, setState, data, label, signal, focusDate, reload 
     method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
   }).catch(() => {});
 
-  const form = /** @type {HTMLFormElement} */ (body.querySelector('.exam-form'));
-  const input = /** @type {HTMLInputElement} */ (body.querySelector('#exam-date'));
-  const error = /** @type {HTMLElement} */ (body.querySelector('#exam-date-error'));
-  const status = /** @type {HTMLElement} */ (body.querySelector('.exam-status'));
+  const form = /** @type {HTMLFormElement} */ (root.querySelector('.exam-form'));
+  const input = /** @type {HTMLInputElement} */ (root.querySelector('#exam-date'));
+  const error = /** @type {HTMLElement} */ (root.querySelector('#exam-date-error'));
+  const status = /** @type {HTMLElement} */ (root.querySelector('.exam-status'));
   if (focusDate) input.focus();
   let saved = data.examDate;
   let busy = false;
