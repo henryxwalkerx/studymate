@@ -78,7 +78,7 @@ test('Runde starten: 10 Fragen, gemischte Optionen, keine Lösung und keine Erkl
   assert.equal(round.answered, 0);
   assert.equal(round.finished, false);
   assert.equal(round.last, null);
-  assert.deepEqual(Object.keys(round.current).sort(), ['hint', 'isRetry', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed']);
+  assert.deepEqual(Object.keys(round.current).sort(), ['hint', 'isRetry', 'isReview', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed']);
   assert.equal(round.current.position, 0);
   assert.equal(round.current.options.length, 4);
   assert.equal(round.current.origin, 'dev');
@@ -487,7 +487,9 @@ test('Geänderte Optionen sind eine neue Frage: offene Runden bewerten weiter ge
     assert.equal(res.json.result.correct, false);
     assert.equal(res.json.result.options[res.json.result.correctChoice], `Richtige Antwort ${n}`);
     assert.equal(res.json.result.repeatsLater, false, 'die alte Fassung ist zurückgezogen: keine Wiederholung');
-    const versions = db.prepare("SELECT id, retired_at FROM question WHERE source_key LIKE ? ORDER BY id").all(`test:901-2:t${n}%`);
+    // Genau dieser Schlüssel und seine zurückgezogenen Fassungen («…:t1#17»), nicht t10, t11 …
+    const versions = db.prepare('SELECT id, retired_at FROM question WHERE source_key = ? OR source_key LIKE ? ORDER BY id')
+      .all(`test:901-2:t${n}`, `test:901-2:t${n}#%`);
     assert.equal(versions.length, 2);
     assert.ok(versions[0].retired_at, 'alte Fassung zurückgezogen');
     assert.equal(versions[1].retired_at, null);
@@ -535,4 +537,81 @@ test('Übernahme Gast → Konto bei gleicher Frage und gleicher Browser-Kennung:
   assert.equal(answers.length, 2, 'beide Antworten sind beim Konto');
   assert.equal(answers[0], 'gleiche-kennung');
   assert.match(answers[1], /^gleiche-kennung:g\d+$/);
+});
+
+test('«I don\'t know»: zählt als falsch, zeigt Lösung und Erklärung, kommt am Rundenende wieder', async () => {
+  const cookie = await guestCookie();
+  const { round } = (await start(cookie)).json;
+  const res = await request(server.port, 'POST', `/api/practice/rounds/${round.id}/answers`, {
+    headers: jsonHeaders(cookie), body: JSON.stringify({ position: 0, choice: null, clientId: randomUUID() }),
+  });
+  assert.equal(res.status, 200, res.text);
+  const { result } = res.json;
+  assert.deepEqual([result.correct, result.dontKnow, result.chosen], [false, true, null]);
+  assert.equal(result.options[result.correctChoice], `Richtige Antwort ${questionNumber(result.prompt)}`);
+  assert.match(result.explanation, /^Erklärung zu Testfrage/);
+  assert.equal(result.repeatsLater, true);
+  const stored = server.app.db.prepare('SELECT chosen_option, correct FROM answer WHERE round_id = ? AND position = 0').get(round.id);
+  assert.deepEqual({ ...stored }, { chosen_option: null, correct: 0 });
+  // Fehlendes Feld ist kein «I don't know»
+  const missing = await request(server.port, 'POST', `/api/practice/rounds/${round.id}/answers`, {
+    headers: jsonHeaders(cookie), body: JSON.stringify({ position: 1, clientId: randomUUID() }),
+  });
+  assert.equal(missing.status, 400);
+});
+
+test('Auffrischung über die API: gemeisterte Fragen kommen nach 7 Tagen als «Review» wieder, ein Fehler stuft zurück', async () => {
+  const db = server.app.db;
+  const cookie = await guestCookie();
+  for (let i = 0; i < 10; i++) {
+    let { round } = (await start(cookie)).json;
+    if (!round) break;
+    while (round.current) round = (await answer(cookie, round.id, round.current.position, correctChoice(round.current.options))).json.round;
+  }
+  assert.deepEqual((await start(cookie)).json, { round: null, reason: 'all_mastered' });
+  const userId = String(db.prepare('SELECT user_id FROM practice_round ORDER BY created_at DESC, rowid DESC LIMIT 1').get()?.user_id);
+  const day = 24 * 60 * 60_000;
+  // Drei Fragen vor 8 Tagen zuletzt beantwortet: nur sie sind fällig
+  const due = db.prepare('SELECT question_id FROM question_state WHERE user_id = ? ORDER BY question_id LIMIT 3').all(userId).map((row) => Number(row.question_id));
+  for (const [i, questionId] of due.entries()) {
+    db.prepare('UPDATE question_state SET updated_at = ? WHERE user_id = ? AND question_id = ?')
+      .run(new Date(Date.now() - (8 + i) * day).toISOString(), userId, questionId);
+  }
+  const review = (await start(cookie)).json.round;
+  assert.equal(review.total, 3, 'alles gemeistert: die Runde besteht aus den fälligen Auffrischungen');
+  assert.equal(review.current.isReview, true);
+  const first = await answer(cookie, review.id, 0, wrongChoice(review.current.options));
+  assert.deepEqual([first.json.result.stageBefore, first.json.result.stageAfter], [STAGE_MASTERED, STAGE_FAMILIAR]);
+  let round = first.json.round;
+  while (round.current) round = (await answer(cookie, round.id, round.current.position, correctChoice(round.current.options))).json.round;
+  // Die richtig beantworteten sind wieder für 7 Tage nicht fällig; die falsche ist vertraut und kommt normal dran
+  const next = (await start(cookie)).json.round;
+  assert.equal(next.total, 1);
+  assert.equal(next.current.isReview, false);
+});
+
+test('Auffrischung neben Neuem: höchstens 2 gemeisterte Fragen pro Runde', async () => {
+  const db = server.app.db;
+  const cookie = await guestCookie();
+  // Runde 1 und 2 ganz richtig: 10 vertraut, dann davon bis zu 6 gemeistert
+  for (let i = 0; i < 2; i++) {
+    let { round } = (await start(cookie)).json;
+    while (round.current) round = (await answer(cookie, round.id, round.current.position, correctChoice(round.current.options))).json.round;
+  }
+  const userId = String(db.prepare('SELECT user_id FROM practice_round ORDER BY created_at DESC, rowid DESC LIMIT 1').get()?.user_id);
+  const mastered = Number(db.prepare('SELECT count(*) AS n FROM question_state WHERE user_id = ? AND stage = 2').get(userId)?.n);
+  assert.ok(mastered >= 3, `mindestens 3 gemeistert (${mastered})`);
+  db.prepare('UPDATE question_state SET updated_at = ? WHERE user_id = ? AND stage = 2').run(new Date(Date.now() - 9 * 24 * 60 * 60_000).toISOString(), userId);
+  const round = (await start(cookie)).json.round;
+  const reviews = db.prepare('SELECT count(*) AS n FROM round_item WHERE round_id = ? AND is_review = 1').get(round.id);
+  assert.equal(Number(reviews?.n), 2);
+  assert.ok(round.total <= 10);
+});
+
+test('Modul-Antwort nennt die Zahl der Übungsfragen pro Handlungsziel (ohne Inhalte)', async () => {
+  const res = await request(server.port, 'GET', '/api/modules/901');
+  assert.deepEqual(res.json.practice, { total: 12, byObjective: { 1: 4, 2: 4, 3: 4 } });
+  const noQuestions = await request(server.port, 'GET', '/api/modules/904');
+  assert.deepEqual(noQuestions.json.practice, { total: 0, byObjective: {} });
+  assert.equal((await request(server.port, 'GET', '/api/modules/902')).json.practice, null);
 });

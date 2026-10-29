@@ -39,6 +39,11 @@
   margin-top: 24px;
 }
 
+.module-note {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
 .panel {
   margin-top: 24px;
   padding: 20px 16px;
@@ -70,6 +75,17 @@
   -webkit-hyphens: auto;
   hyphens: auto;
   overflow-wrap: anywhere;
+}
+
+.objective-body {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+
+/* «Practise» pro Handlungsziel: Text-Link mit 44 px Höhe, direkt unter dem Ziel */
+.objective-practice {
+  margin-top: -4px;
 }
 
 .objective-number {

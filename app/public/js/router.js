@@ -8,6 +8,7 @@ import * as home from './views/home.js';
 import * as loginConfirm from './views/login-confirm.js';
 import * as login from './views/login.js';
 import * as module from './views/module.js';
+import * as practice from './views/practice.js';
 import * as notFound from './views/not-found.js';
 
 /**
@@ -20,7 +21,7 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home, login, loginConfirm, module };
+const VIEWS = { home, login, loginConfirm, module, practice };
 
 /** @type {(() => void) | void} */
 let cleanup;

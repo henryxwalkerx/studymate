@@ -1,10 +1,11 @@
 // Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Prüfungsdatum und
 // Quelle. Solange das Laden dauert, steht «Looking up M123» da; künstliche Wartezeiten gibt es
-// nicht. Was StudyMate noch nicht kann (Übungen, Fortschritt), zeigt die Seite nicht an.
+// nicht. Üben bietet die Seite nur an, wo es Fragen gibt (fürs ganze Modul und pro Handlungsziel).
+// Was StudyMate noch nicht kann (Fortschritt, Arbeitsblätter), zeigt sie nicht an.
 // Rahmen mit Zurück-Link, Überschrift und Live-Regionen bleibt stehen (Ansagen funktionieren,
 // der Fokus auf der Überschrift bleibt); nur der Teil darunter wechselt mit dem Zustand.
 import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
-import { moduleLabel } from '../../../shared/modules.js';
+import { moduleLabel, modulePath } from '../../../shared/modules.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
@@ -21,6 +22,7 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {string | null} officialUrl
  * @property {string | null} catalogTitle
  * @property {{ title: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
+ * @property {{ total: number, byObjective: Record<string, number> } | null} practice aktive Fragen, insgesamt und pro Handlungsziel
  * @property {boolean} canSave
  * @property {boolean} isGuest
  * @property {string | null} examDate
@@ -181,6 +183,8 @@ function showUnavailable(setState, data, label) {
 function showDashboard({ root, setState, data, label, signal, focusDate, reload }) {
   const module = /** @type {NonNullable<ModuleLookup['module']>} */ (data.module);
   const count = module.objectives.length;
+  const practicePath = modulePath(data.number, 'practice');
+  const questions = data.practice?.byObjective ?? {};
   const range = examDateRange();
   // Vom Server zusammen mit dem Modul: stimmt auch, wenn der Anmeldestatus im Browser noch lädt
   const isGuest = data.isGuest;
@@ -188,12 +192,20 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
     heading: headingText(label, module.title),
     body: html`
       <p class="module-meta">${count} learning ${count === 1 ? 'objective' : 'objectives'} · Version ${module.versionLabel}</p>
+      ${data.practice?.total ? html`
+        <div class="module-actions">
+          <a class="btn btn-primary btn-lg" href="${practicePath}">Start practice</a>
+        </div>` : html`
+        <p class="module-note">There are no practice questions for ${label} yet.</p>`}
 
       <section class="panel" aria-labelledby="objectives-title">
         <h2 class="panel-title" id="objectives-title">Learning objectives</h2>
         <ol class="objective-list" lang="de">
           ${module.objectives.map((objective) => html`
-            <li class="objective"><span class="objective-number" aria-hidden="true">${objective.number}</span><span>${objective.text}</span></li>`)}
+            <li class="objective"><span class="objective-number" aria-hidden="true">${objective.number}</span><div class="objective-body">
+              <span>${objective.text}</span>
+              ${questions[String(objective.number)] ? html`<a class="text-link objective-practice" lang="en" href="${`${practicePath}?objective=${objective.number}`}">Practise<span class="visually-hidden"> objective ${objective.number}</span></a>` : ''}
+            </div></li>`)}
         </ol>
       </section>
 

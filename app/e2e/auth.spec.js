@@ -73,10 +73,11 @@ test('Anmelden: Adresse vor dem Klick sichtbar, Token weg aus der Adresse, Meldu
   // Kopfzeile mit Konto und Meldung: Layout und Tippziele auf allen Breiten
   expect(await widthsWithOverflow(page, widthsFor(testInfo.project.name)), 'Scrollleiste').toEqual([]);
   if (testInfo.project.name === 'phone') {
-    // Mit «Sign out» bleibt die Kopfzeile einzeilig: Sie springt nicht, wenn der Status geladen ist
+    // Mit Kürzel, Adresse und «Sign out» bleibt die Kopfzeile einzeilig: Sie springt nicht, wenn der
+    // Status geladen ist (alle Breiten und Zustände prüft account.spec.js)
     /** @type {string[]} */
     const tall = [];
-    for (const width of [320, 325, 359, 360, 375, 419, 424, 429, 430, 431]) {
+    for (const width of [318, 320, 325, 359, 360, 375, 399, 400, 401, 419, 424, 429, 430, 431]) {
       await page.setViewportSize({ width, height: 812 });
       const height = await page.locator('.topbar').evaluate((bar) => bar.getBoundingClientRect().height);
       if (height > 70) tall.push(`${width} px: ${Math.round(height)} px`);
@@ -139,7 +140,8 @@ test('Gast: «Continue without signing in», Hinweise für Gäste, dann im selbe
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
   await expect(page.locator('#notice-status')).toHaveText("You're using StudyMate as a guest.");
   expect(await sessionUser(page)).toEqual({ isGuest: true, email: null });
-  if (testInfo.project.name === 'desktop') await expect(page.getByText('Guest', { exact: true })).toBeVisible();
+  // «Guest» auch auf dem Handy sichtbar
+  await expect(page.getByRole('button', { name: 'Guest', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
   // Anmeldeseite für Gäste: Hinweis, kein zweites «Continue without signing in»

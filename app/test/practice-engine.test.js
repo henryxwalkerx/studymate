@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { LERNFLUSS_DIR } from '../server/protect-lernfluss.js';
 import {
-  FAMILIAR_SHARE, RETRY_GAP, ROUND_SIZE, SESSION_WINDOW_MS, STAGE_FAMILIAR, STAGE_MASTERED, STAGE_NEW,
-  nextStage, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
+  FAMILIAR_SHARE, RETRY_GAP, REVIEW_AFTER_MS, REVIEW_SLOTS, ROUND_SIZE, SESSION_WINDOW_MS, STAGE_FAMILIAR, STAGE_MASTERED,
+  STAGE_NEW, nextStage, pickReviewQuestions, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
 } from '../shared/practice-engine.js';
 
 /**
@@ -174,4 +174,21 @@ test('F10: Wiederholung und eben gesehene Lösung zählen nicht für den Aufstie
   // Falsch zählt aber auch bei einer Wiederholung
   assert.deepEqual(nextStage({ stage: STAGE_FAMILIAR, familiarRound: 'r0' }, { ...base, correct: false, isRetry: true, justSeen: false }),
     { stage: STAGE_NEW, familiarRound: null });
+});
+
+test('Auffrischung: fällig nach 7 Tagen ohne Antwort, älteste zuerst; höchstens 2, solange es Neues gibt', () => {
+  const now = new Date('2026-11-20T12:00:00.000Z');
+  const day = 24 * 60 * 60_000;
+  const ago = (/** @type {number} */ days) => new Date(now.getTime() - days * day).toISOString();
+  const mastered = [
+    { id: 'a', last: ago(8) }, { id: 'b', last: ago(30) }, { id: 'c', last: ago(6.9) }, { id: 'd', last: ago(7) }, { id: 'e', last: ago(10) },
+  ];
+  const pick = (/** @type {boolean} */ othersLeft) => pickReviewQuestions(mastered, { lastAnsweredOf: (q) => q.last, othersLeft, now })
+    .map((q) => q.id);
+  assert.deepEqual(pick(true), ['b', 'e'], 'Neues übrig: höchstens 2, die ältesten');
+  assert.deepEqual(pick(false), ['b', 'e', 'a', 'd'], 'alles gemeistert: alle fälligen (genau 7 Tage zählt), 6,9 Tage noch nicht');
+  assert.equal(REVIEW_SLOTS, 2);
+  assert.equal(REVIEW_AFTER_MS, 7 * day);
+  const many = Array.from({ length: 15 }, (_, i) => ({ id: i, last: ago(20 + i) }));
+  assert.equal(pickReviewQuestions(many, { lastAnsweredOf: (q) => q.last, othersLeft: false, now }).length, ROUND_SIZE);
 });

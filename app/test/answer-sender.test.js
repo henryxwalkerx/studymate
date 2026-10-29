@@ -89,7 +89,7 @@ function peek(storage) {
  * @param {string} [options.storageKey]
  */
 function setup(replies, { storage = memoryStorage(), idPrefix, onSleep, retryDelaysMs, storageKey } = {}) {
-  /** @type {Array<{ url: string, init: RequestInit, body: { position: number, choice: number, clientId: string }, stored: string | null }>} */
+  /** @type {Array<{ url: string, init: RequestInit, body: { position: number, choice: number | null, clientId: string }, stored: string | null }>} */
   const calls = [];
   /** @type {number[]} */
   const waits = [];
@@ -161,6 +161,22 @@ test('200 beim ersten Versuch: ok mit der Bewertung, Anfrage wie vereinbart, vor
   assert.deepEqual(waits, []);
   assert.equal(storage.map.size, 0, 'Ablage leer');
   assert.equal(sender.pending(), null);
+});
+
+test('«I don\'t know» (choice null): gesendet und gespeichert als null, übersteht ein Neuladen', async () => {
+  const storage = memoryStorage();
+  const dontKnow = { ...ANSWER, choice: null };
+  const first = setup(networkErrors(6), { storage, retryDelaysMs: [] });
+  assert.deepEqual(await first.sender.send(dontKnow), { status: 'failed' });
+  assert.deepEqual(first.calls[0].body, { position: 3, choice: null, clientId: 'client-0001' });
+  assert.equal(JSON.parse(peek(storage) ?? 'null').choice, null);
+
+  // Neuladen: dieselbe Antwort mit null, nicht etwa als Option 0
+  const second = setup([OK], { storage, idPrefix: 'neu' });
+  assert.deepEqual(second.sender.pending(), { ...dontKnow, clientId: 'client-0001', createdAt: second.sender.pending()?.createdAt });
+  assert.deepEqual(await second.sender.resend(), OK_OUTCOME);
+  assert.deepEqual(second.calls[0].body, { position: 3, choice: null, clientId: 'client-0001' });
+  assert.equal(storage.map.size, 0);
 });
 
 test('Netzfehler, dann 200: zwei Versuche mit derselben clientId, dazwischen 500 ms', async () => {
@@ -359,6 +375,8 @@ test('Kaputte Ablage (kein JSON, falsche Felder): pending() null und Eintrag ent
     JSON.stringify({ ...valid, position: 1.5 }),
     JSON.stringify({ ...valid, position: '3' }),
     JSON.stringify({ ...valid, choice: 4 }),
+    JSON.stringify({ ...valid, choice: '2' }),
+    JSON.stringify({ ...valid, choice: undefined }),
     JSON.stringify({ ...valid, clientId: 'kurz' }),
     JSON.stringify({ ...valid, clientId: 'mit leerzeichen' }),
     JSON.stringify({ ...valid, createdAt: 'gestern' }),
@@ -496,6 +514,8 @@ test('Ungültige Antwort wirft sofort einen TypeError: nichts gespeichert, nicht
     { ...ANSWER, choice: 4 },
     { ...ANSWER, choice: -1 },
     { ...ANSWER, choice: Number.NaN },
+    { ...ANSWER, choice: '2' },
+    { ...ANSWER, choice: undefined },
   ];
   for (const answer of wrong) {
     assert.throws(() => sender.send(/** @type {any} */ (answer)), TypeError, JSON.stringify(answer));

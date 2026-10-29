@@ -47,13 +47,14 @@ test('HEAD / antwortet ohne Inhalt', async () => {
 });
 
 test('App-Seiten liefern 200', async () => {
-  for (const target of ['/', '/login', '/login?next=%2F', '/login/confirm', '/module/123']) {
+  for (const target of ['/', '/login', '/login?next=%2F', '/login/confirm', '/module/123', '/module/123/practice', '/module/123/practice?objective=2']) {
     assert.equal((await request('GET', target)).status, 200, target);
   }
 });
 
 test('Unbekannte Seiten bekommen eine echte 404 (kein Soft-404)', async () => {
-  for (const target of ['/does-not-exist', '/module/M123', '/module/0123', '/module/12', '/login/', '/LOGIN']) {
+  for (const target of ['/does-not-exist', '/module/M123', '/module/0123', '/module/12', '/login/', '/LOGIN',
+    '/module/123/practice/', '/module/123/Practice', '/module/M123/practice', '/module/123/practise']) {
     const res = await request('GET', target);
     assert.equal(res.status, 404, target);
     assert.match(res.text, /<main id="app">/, target);

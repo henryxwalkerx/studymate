@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/css/home.css">
   <link rel="stylesheet" href="/css/login.css">
   <link rel="stylesheet" href="/css/module.css">
+  <link rel="stylesheet" href="/css/practice.css">
   <script src="/js/theme-init.js"></script>
   <script type="module" src="/js/main.js"></script>
 </head>
@@ -24,9 +25,10 @@
       <div class="topbar-actions">
         <!-- Füllt session.js, sobald der Anmeldestatus bekannt ist -->
         <div class="account" id="account"></div>
+        <!-- Unter 720 px nur das Symbol; der Name «Dark mode» bleibt für Screenreader -->
         <button class="btn btn-ghost theme-toggle" id="theme-toggle" type="button" aria-pressed="false" hidden>
           <span class="theme-toggle-icon"></span>
-          <span>Dark mode</span>
+          <span class="theme-toggle-label">Dark mode</span>
         </button>
       </div>
     </div>

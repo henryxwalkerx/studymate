@@ -97,3 +97,32 @@ test('Datei-Datenbank ist nur für dich lesbar (Ordner 0700, Datei 0600)', () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Migration 4: Antworten überstehen den Umbau, «I don\'t know» ist nur als falsche Antwort erlaubt', async () => {
+  const { MIGRATIONS } = await import('../server/migrations.js');
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-migration-'));
+  try {
+    const db = openDatabase(path.join(dir, 'm.db'));
+    // Tabellen von Better Auth, auf die Migration 1 und 2 verweisen (hier nur das Nötigste)
+    db.exec('CREATE TABLE "user" (id TEXT PRIMARY KEY)');
+    migrate(db, MIGRATIONS.slice(0, 3));
+    db.exec(`INSERT INTO "user" (id) VALUES ('u');
+      INSERT INTO question (source_key, source, reviewed, module_number, module_version, objective_number, language, prompt, options,
+        correct_option, explanation, hint, created_at, updated_at) VALUES ('k', 'dev', 0, '901', 2, 1, 'de', 'F', '["a","b","c","d"]', 0, 'E', NULL, 't', 't');
+      INSERT INTO practice_round (id, user_id, module_number, module_version, created_at) VALUES ('r', 'u', '901', 2, 't');
+      INSERT INTO round_item (round_id, position, question_id, is_retry, option_order) VALUES ('r', 0, 1, 0, '[0,1,2,3]');
+      INSERT INTO answer (user_id, client_id, round_id, position, question_id, chosen_option, correct, stage_before, stage_after,
+        repeat_added, answered_at) VALUES ('u', 'c', 'r', 0, 1, 2, 0, 0, 0, 0, 't');`);
+    assert.deepEqual(migrate(db, MIGRATIONS), [4]);
+    assert.deepEqual({ ...db.prepare('SELECT client_id, chosen_option, correct FROM answer').get() }, { client_id: 'c', chosen_option: 2, correct: 0 });
+    assert.equal(Number(db.prepare('SELECT is_review FROM round_item').get()?.is_review), 0);
+    const insert = db.prepare(`INSERT INTO answer (user_id, client_id, round_id, position, question_id, chosen_option, correct, stage_before,
+      stage_after, repeat_added, answered_at) VALUES ('u', ?, 'r', ?, 1, NULL, ?, 0, 0, 0, 't')`);
+    assert.throws(() => insert.run('d1', 1, 1), /CHECK/, '«I don\'t know» kann nicht richtig sein');
+    insert.run('d2', 1, 0);
+    assert.ok(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'answer_user_question'").get());
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

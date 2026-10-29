@@ -7,7 +7,8 @@
 // dieselbe Frage nicht beide beantworten.
 import { randomBytes } from 'node:crypto';
 import {
-  SESSION_WINDOW_MS, STAGE_NEW, nextStage, pickRoundQuestions, repeatsLater, shuffle, solutionJustSeen,
+  ROUND_SIZE, SESSION_WINDOW_MS, STAGE_MASTERED, STAGE_NEW, nextStage, pickReviewQuestions, pickRoundQuestions,
+  repeatsLater, shuffle, solutionJustSeen,
 } from '../../shared/practice-engine.js';
 import { activeQuestions, toQuestion } from './questions.js';
 
@@ -27,6 +28,7 @@ const OPTION_INDEXES = [0, 1, 2, 3];
  * @typedef {object} OpenQuestion Frage ohne Lösung
  * @property {number} position
  * @property {boolean} isRetry Wiederholung am Rundenende
+ * @property {boolean} isReview gemeisterte Frage, die zur Auffrischung wiederkommt
  * @property {string} prompt
  * @property {string[]} options in angezeigter Reihenfolge
  * @property {string | null} hint
@@ -37,9 +39,10 @@ const OPTION_INDEXES = [0, 1, 2, 3];
 
 /**
  * @typedef {OpenQuestion & {
- *   chosen: number, correctChoice: number, correct: boolean, explanation: string,
+ *   chosen: number | null, dontKnow: boolean, correctChoice: number, correct: boolean, explanation: string,
  *   stageBefore: number, stageAfter: number, repeatsLater: boolean,
- * }} AnswerResult Auswertung einer beantworteten Frage (Indizes in angezeigter Reihenfolge)
+ * }} AnswerResult Auswertung einer beantworteten Frage (Indizes in angezeigter Reihenfolge;
+ *   chosen null bei «I don't know»)
  */
 
 /**
@@ -102,6 +105,7 @@ function openQuestion(item, texts) {
   return {
     position: Number(item.position),
     isRetry: item.is_retry === 1,
+    isReview: item.is_review === 1,
     prompt: question.prompt,
     options: order.map((index) => question.options[index]),
     hint: question.hint,
@@ -119,7 +123,7 @@ function openQuestion(item, texts) {
  */
 export function roundView(db, round) {
   const items = db.prepare(`
-    SELECT ri.position, ri.is_retry, ri.option_order, ri.question_id, q.*
+    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*
     FROM round_item ri JOIN question q ON q.id = ri.question_id
     WHERE ri.round_id = ? ORDER BY ri.position
   `).all(round.id);
@@ -154,9 +158,11 @@ export function roundView(db, round) {
 function answerResult(item, answer, texts) {
   const open = openQuestion(item, texts);
   const order = /** @type {number[]} */ (JSON.parse(item.option_order));
+  const dontKnow = answer.chosen_option === null;
   return {
     ...open,
-    chosen: order.indexOf(Number(answer.chosen_option)),
+    chosen: dontKnow ? null : order.indexOf(Number(answer.chosen_option)),
+    dontKnow,
     correctChoice: order.indexOf(Number(item.correct_option)),
     correct: answer.correct === 1,
     explanation: String(item.explanation),
@@ -247,20 +253,30 @@ export function startRound(db, { userId, number, version, objective = null, rand
   const questions = activeQuestions(db, { number, version, objective });
   if (questions.length === 0) return { round: null, reason: 'no_questions' };
   const ids = JSON.stringify(questions.map((question) => question.id));
-  const stages = new Map(db.prepare(`
-    SELECT question_id, stage FROM question_state WHERE user_id = ? AND question_id IN (SELECT value FROM json_each(?))
-  `).all(userId, ids).map((row) => [Number(row.question_id), Number(row.stage)]));
+  const states = new Map(db.prepare(`
+    SELECT question_id, stage, updated_at FROM question_state WHERE user_id = ? AND question_id IN (SELECT value FROM json_each(?))
+  `).all(userId, ids).map((row) => [Number(row.question_id), { stage: Number(row.stage), lastAnswered: String(row.updated_at) }]));
+  const stageOf = (/** @type {{ id: number }} */ question) => states.get(question.id)?.stage ?? STAGE_NEW;
   // Wie in Lernfluss zählen nur Fehler der laufenden Sitzung für die Reihenfolge
   const recentMisses = new Map(db.prepare(`
     SELECT question_id, count(*) AS n FROM answer
     WHERE user_id = ? AND correct = 0 AND answered_at > ? AND question_id IN (SELECT value FROM json_each(?))
     GROUP BY question_id
   `).all(userId, new Date(now.getTime() - SESSION_WINDOW_MS).toISOString(), ids).map((row) => [Number(row.question_id), Number(row.n)]));
-  const picked = pickRoundQuestions(questions, {
-    stageOf: (question) => stages.get(question.id) ?? STAGE_NEW,
+  // Fällige Auffrischungen zuerst (höchstens 2, solange es Neues gibt), der Rest wie in Lernfluss
+  const review = pickReviewQuestions(questions.filter((question) => stageOf(question) === STAGE_MASTERED), {
+    lastAnsweredOf: (question) => states.get(question.id)?.lastAnswered ?? '',
+    othersLeft: questions.some((question) => stageOf(question) !== STAGE_MASTERED),
+    now,
+  });
+  const learning = pickRoundQuestions(questions, {
+    stageOf,
     missesOf: (question) => recentMisses.get(question.id) ?? 0,
+    size: ROUND_SIZE - review.length,
     random,
   });
+  const reviewIds = new Set(review.map((question) => question.id));
+  const picked = review.length > 0 ? shuffle([...learning, ...review], random) : learning;
   if (picked.length === 0) return { round: null, reason: 'all_mastered' };
 
   const id = randomBytes(16).toString('base64url');
@@ -271,8 +287,9 @@ export function startRound(db, { userId, number, version, objective = null, rand
       INSERT INTO practice_round (id, user_id, module_number, module_version, objective_number, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(id, userId, number, version, objective, now.toISOString());
-    const insert = db.prepare('INSERT INTO round_item (round_id, position, question_id, is_retry, option_order) VALUES (?, ?, ?, 0, ?)');
-    picked.forEach((question, position) => insert.run(id, position, question.id, JSON.stringify(shuffle(OPTION_INDEXES, random))));
+    const insert = db.prepare('INSERT INTO round_item (round_id, position, question_id, is_retry, is_review, option_order) VALUES (?, ?, ?, 0, ?, ?)');
+    picked.forEach((question, position) => insert.run(id, position, question.id, reviewIds.has(question.id) ? 1 : 0,
+      JSON.stringify(shuffle(OPTION_INDEXES, random))));
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -288,7 +305,7 @@ export function startRound(db, { userId, number, version, objective = null, rand
  * @param {string} options.userId
  * @param {string} options.roundId
  * @param {number} options.position Eintrag, der beantwortet wird (muss der nächste offene sein)
- * @param {number} options.choice gewählte Option in angezeigter Reihenfolge (0–3)
+ * @param {number | null} options.choice gewählte Option in angezeigter Reihenfolge (0–3); null: «I don't know»
  * @param {string} options.clientId Kennung des Browsers für genau diese Antwort
  * @param {() => number} [options.random]
  * @param {Date} [options.now]
@@ -319,8 +336,9 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
   const item = items[index];
   const order = /** @type {number[]} */ (JSON.parse(String(item.option_order)));
   const question = toQuestion(/** @type {Row} */ (db.prepare('SELECT * FROM question WHERE id = ?').get(item.question_id)));
-  const chosenOption = order[choice];
-  const correct = chosenOption === question.correct;
+  // «I don't know» (keine Option): zählt wie eine falsche Antwort, die Erklärung kommt trotzdem
+  const chosenOption = choice === null ? null : order[choice];
+  const correct = chosenOption !== null && chosenOption === question.correct;
 
   const state = db.prepare('SELECT stage, familiar_round, misses FROM question_state WHERE user_id = ? AND question_id = ?')
     .get(userId, question.id);
@@ -384,7 +402,7 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
  */
 function resultAt(db, round, position) {
   const item = /** @type {Row} */ (db.prepare(`
-    SELECT ri.position, ri.is_retry, ri.option_order, ri.question_id, q.*
+    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*
     FROM round_item ri JOIN question q ON q.id = ri.question_id
     WHERE ri.round_id = ? AND ri.position = ?
   `).get(round.id, position));

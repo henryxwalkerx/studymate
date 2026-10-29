@@ -5,9 +5,10 @@
 // - Rundengrösse 10.
 // - Stufe 1 → 2 erst in einer späteren Runde: gemeistert nach zwei richtigen Antworten in
 //   verschiedenen Runden.
-// - Eine falsche Antwort stuft eine Stufe zurück (Lernfluss stuft nie zurück). Gemeisterte
-//   Fragen kommen in normalen Runden nicht mehr vor (wie in Lernfluss); die Rückstufung greift
-//   deshalb von «vertraut» auf «neu». Ob gemeisterte Fragen später wiederkommen sollen, ist offen.
+// - Eine falsche Antwort stuft eine Stufe zurück (Lernfluss stuft nie zurück).
+// - Neu gegenüber Lernfluss: Gemeisterte Fragen kommen zur Auffrischung wieder, sobald sie
+//   REVIEW_AFTER_MS lang nicht mehr beantwortet wurden (höchstens REVIEW_SLOTS pro Runde, solange es
+//   Neues zu lernen gibt). So greift die Rückstufung auch dort, und «gemeistert» bleibt aktuell.
 // Lernfluss kennt nur eine Sitzung im Browser. StudyMate speichert dauerhaft und nimmt als
 // Sitzung die letzten SESSION_WINDOW_MS: Nur Fehler aus diesem Zeitraum ordnen die Runde, und nur
 // eine dort eben gesehene Lösung sperrt den Aufstieg. So verdrängen alte Fehler keine neuen Fragen.
@@ -20,6 +21,10 @@ export const FAMILIAR_SHARE = 0.6;
 export const RETRY_GAP = 2;
 /** Was als eine Lernsitzung gilt (Fehler für die Reihenfolge, Sperre «Lösung eben gesehen») */
 export const SESSION_WINDOW_MS = 12 * 60 * 60_000;
+/** Gemeisterte Fragen kommen nach so langer Zeit ohne Antwort zur Auffrischung wieder */
+export const REVIEW_AFTER_MS = 7 * 24 * 60 * 60_000;
+/** Höchstens so viele Auffrischungen pro Runde, solange es neue oder vertraute Fragen gibt */
+export const REVIEW_SLOTS = 2;
 
 export const STAGE_NEW = 0;
 export const STAGE_FAMILIAR = 1;
@@ -64,6 +69,28 @@ export function pickRoundQuestions(questions, { stageOf, missesOf, size = ROUND_
   picked.push(...fresh.splice(0, size - picked.length));
   picked.push(...familiar.splice(0, size - picked.length));
   return shuffle(picked, random);
+}
+
+/**
+ * Auffrischung: gemeisterte Fragen, die seit REVIEW_AFTER_MS nicht mehr beantwortet wurden, die
+ * ältesten zuerst. Solange es neue oder vertraute Fragen gibt, höchstens REVIEW_SLOTS pro Runde
+ * (der Rest der Runde folgt den Regeln von pickRoundQuestions); ist alles gemeistert, besteht die
+ * Runde nur aus fälligen Auffrischungen, höchstens size.
+ * @template Q
+ * @param {Q[]} mastered gemeisterte Fragen
+ * @param {object} options
+ * @param {(question: Q) => string} options.lastAnsweredOf Zeitpunkt der letzten Antwort (ISO)
+ * @param {boolean} options.othersLeft gibt es noch neue oder vertraute Fragen?
+ * @param {Date} options.now
+ * @param {number} [options.size]
+ * @returns {Q[]}
+ */
+export function pickReviewQuestions(mastered, { lastAnsweredOf, othersLeft, now, size = ROUND_SIZE }) {
+  const dueBefore = new Date(now.getTime() - REVIEW_AFTER_MS).toISOString();
+  return mastered
+    .filter((question) => lastAnsweredOf(question) <= dueBefore)
+    .sort((a, b) => lastAnsweredOf(a).localeCompare(lastAnsweredOf(b)))
+    .slice(0, othersLeft ? REVIEW_SLOTS : size);
 }
 
 /**

@@ -14,7 +14,7 @@
  * @typedef {object} PendingAnswer offene Antwort: gegeben, aber noch ohne endgültige Antwort des Servers
  * @property {string} roundId
  * @property {number} position Eintrag der Runde
- * @property {number} choice gewählte Option in angezeigter Reihenfolge (0–3)
+ * @property {number | null} choice gewählte Option in angezeigter Reihenfolge (0–3); null: «I don't know»
  * @property {string} clientId Kennung genau dieser Antwort
  * @property {string} createdAt Zeitpunkt der Antwort (ISO)
  */
@@ -70,11 +70,12 @@ function isPosition(value) {
 }
 
 /**
+ * Option 0–3 oder null für «I don't know» (zählt als falsch); undefined gilt nicht
  * @param {unknown} value
- * @returns {value is number}
+ * @returns {value is number | null}
  */
 function isChoice(value) {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3;
+  return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3);
 }
 
 /**
@@ -304,12 +305,12 @@ export function createAnswerSender(deps) {
      * - Ist eine Antwort für eine ANDERE (roundId, position) offen, wirft send() sofort einen
      *   Error, statt sie zu ersetzen: zuerst resend() bis zu einem endgültigen Ergebnis oder
      *   discard(). Ungültige Argumente werfen sofort einen TypeError.
-     * @param {{ roundId: string, position: number, choice: number }} answer
+     * @param {{ roundId: string, position: number, choice: number | null }} answer choice null: «I don't know»
      * @returns {Promise<Outcome>}
      */
     send({ roundId, position, choice }) {
       if (!isRoundId(roundId) || !isPosition(position) || !isChoice(choice)) {
-        throw new TypeError('Ungültige Antwort: roundId (A–Z, a–z, 0–9, _, -), position (ganze Zahl ab 0) und choice (0–3) prüfen');
+        throw new TypeError('Ungültige Antwort: roundId (A–Z, a–z, 0–9, _, -), position (ganze Zahl ab 0) und choice (0–3 oder null) prüfen');
       }
       const existing = currentAnswer();
       if (existing) {

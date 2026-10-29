@@ -137,3 +137,22 @@ export function activeQuestions(db, { number, version, objective = null, languag
     ORDER BY id
   `).all(number, version, language, objective, objective).map(toQuestion);
 }
+
+/**
+ * Anzahl aktiver Fragen pro Handlungsziel. Das Dashboard bietet «Start practice» und «Practise»
+ * nur an, wo es Fragen gibt.
+ * @param {DatabaseSync} db
+ * @param {{ number: string, version: number, language?: 'de' | 'en' }} module
+ * @returns {{ total: number, byObjective: Record<string, number> }}
+ */
+export function questionCounts(db, { number, version, language = 'de' }) {
+  const rows = db.prepare(`
+    SELECT objective_number, count(*) AS n FROM question
+    WHERE module_number = ? AND module_version = ? AND language = ? AND retired_at IS NULL
+    GROUP BY objective_number
+  `).all(number, version, language);
+  return {
+    total: rows.reduce((sum, row) => sum + Number(row.n), 0),
+    byObjective: Object.fromEntries(rows.map((row) => [String(row.objective_number), Number(row.n)])),
+  };
+}

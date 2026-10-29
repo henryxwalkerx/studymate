@@ -148,4 +148,50 @@ export const MIGRATIONS = [
       ALTER TABLE practice_round ADD COLUMN abandoned_at TEXT;
     `),
   },
+  {
+    version: 4,
+    name: "«I don't know» und Auffrischung gemeisterter Fragen",
+    up: (db) => {
+      db.exec(`
+      -- «I don't know»: Antwort ohne gewählte Option (chosen_option NULL), zählt als falsch.
+      -- SQLite kann NOT NULL und CHECK nicht lockern, deshalb wird die Tabelle neu angelegt.
+      -- Keine andere Tabelle verweist auf answer; die Fremdschlüssel bleiben eingeschaltet.
+      CREATE TABLE answer_new (
+        id INTEGER PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        client_id TEXT NOT NULL,
+        round_id TEXT NOT NULL REFERENCES practice_round (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 0),
+        question_id INTEGER NOT NULL REFERENCES question (id),
+        chosen_option INTEGER CHECK (chosen_option IS NULL OR chosen_option BETWEEN 0 AND 3),
+        correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
+        stage_before INTEGER NOT NULL CHECK (stage_before BETWEEN 0 AND 2),
+        stage_after INTEGER NOT NULL CHECK (stage_after BETWEEN 0 AND 2),
+        repeat_added INTEGER NOT NULL CHECK (repeat_added IN (0, 1)),
+        answered_at TEXT NOT NULL,
+        UNIQUE (user_id, client_id),
+        UNIQUE (round_id, position),
+        CHECK (chosen_option IS NOT NULL OR correct = 0)
+      ) STRICT;
+      `);
+      // Nur kopieren, wenn es Antworten gibt: Auf einer frischen Datenbank fehlt die Tabelle «user»
+      // von Better Auth noch, und SQLite prüft Fremdschlüssel schon beim Vorbereiten des INSERT.
+      if (Number(db.prepare('SELECT count(*) AS n FROM answer').get()?.n) > 0) {
+        db.exec(`
+          INSERT INTO answer_new (id, user_id, client_id, round_id, position, question_id, chosen_option, correct,
+            stage_before, stage_after, repeat_added, answered_at)
+          SELECT id, user_id, client_id, round_id, position, question_id, chosen_option, correct,
+            stage_before, stage_after, repeat_added, answered_at FROM answer;
+        `);
+      }
+      db.exec(`
+      DROP TABLE answer;
+      ALTER TABLE answer_new RENAME TO answer;
+      CREATE INDEX answer_user_question ON answer (user_id, question_id);
+
+      -- Gemeisterte Fragen kommen zur Auffrischung wieder (in der Runde als «Review» gekennzeichnet)
+      ALTER TABLE round_item ADD COLUMN is_review INTEGER NOT NULL DEFAULT 0 CHECK (is_review IN (0, 1));
+      `);
+    },
+  },
 ];

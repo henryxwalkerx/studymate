@@ -1,0 +1,339 @@
+/* =========================================================
+   StudyMate – Üben (eine Frage pro Bildschirm)
+   Richtig und falsch nie nur über Farbe: Haken oder Kreuz,
+   Rahmen und Text für Screenreader kommen immer dazu.
+   ========================================================= */
+
+.practice-page {
+  max-width: 760px;
+  padding-top: 20px;
+}
+
+.practice-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.practice-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.practice-filter {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.practice-exit {
+  flex-shrink: 0;
+  padding: 0 12px;
+}
+
+.practice-counter {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.practice-counter:empty {
+  display: none;
+}
+
+/* Fortschritt der Runde; die Zahl steht daneben als Text («Question 3 of 10») */
+.practice-progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--primary);
+  appearance: none;
+}
+
+.practice-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.practice-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.3s var(--ease);
+}
+
+.practice-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+/* Ansage während des Ladens; leer ohne Höhe, bleibt aber als Live-Region im DOM */
+.practice-status:not(:empty) {
+  margin-top: 16px;
+}
+
+/* ---------- Frage ---------- */
+
+.question-card {
+  margin-top: 16px;
+  padding: 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.question-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.question-tags .chip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chip-objective {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.chip-again {
+  background: var(--amber-soft);
+  color: var(--amber-text);
+}
+
+.chip-review {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.question-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.35;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Bekommt bei einer neuen Frage den Fokus; der Rahmen nur bei Tastaturbedienung */
+.question-title:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.answer-options {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.answer-option {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 20px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 2px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.answer-option:hover:not([aria-disabled="true"]) {
+  background: var(--surface-hover);
+}
+
+.answer-option[aria-disabled="true"] {
+  cursor: default;
+}
+
+.answer-letter {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font-weight: 800;
+}
+
+/* Gewählt: Rahmen und gefüllter Buchstabe (nicht nur eine Farbe) */
+.answer-option[aria-pressed="true"] {
+  border-color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+.answer-option[aria-pressed="true"] .answer-letter {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.answer-mark {
+  display: grid;
+  place-items: center;
+}
+
+.answer-option.is-right {
+  border-color: var(--success-text);
+  background: var(--success-soft);
+}
+
+.answer-option.is-wrong {
+  border-color: var(--danger-text);
+  background: var(--danger-soft);
+}
+
+.answer-option.is-right .answer-mark {
+  color: var(--success-text);
+}
+
+.answer-option.is-wrong .answer-mark {
+  color: var(--danger-text);
+}
+
+.hint-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--amber-soft);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.practice-note {
+  margin-top: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Auswertung ---------- */
+
+.feedback-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-left: 4px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+.feedback-correct {
+  border-left-color: var(--success-text);
+  background: var(--success-soft);
+}
+
+.feedback-wrong {
+  border-left-color: var(--danger-text);
+  background: var(--danger-soft);
+}
+
+.feedback-title {
+  font-weight: 800;
+}
+
+.feedback-text {
+  margin-top: 6px;
+}
+
+.feedback-objective,
+.feedback-note {
+  margin-top: 10px;
+  font-size: 0.9rem;
+}
+
+.feedback-note {
+  font-weight: 700;
+}
+
+/* Handy: Hauptknopf über die ganze Breite unten, die übrigen darüber */
+.question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.question-actions .btn {
+  white-space: normal;
+  text-align: center;
+}
+
+.question-main {
+  flex: 1 0 100%;
+}
+
+/* ---------- Rundenende, keine Runde, Fehler ---------- */
+
+.practice-panel p + p {
+  margin-top: 8px;
+}
+
+.practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 16px;
+}
+
+.practice-page .status-box {
+  overflow-wrap: anywhere;
+}
+
+.summary-list {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summary-objective {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+@media (min-width: 560px) {
+  .question-main {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+}
+
+@media (min-width: 720px) {
+  .practice-page {
+    padding-top: 28px;
+  }
+
+  .question-card {
+    padding: 28px;
+  }
+
+  .question-title {
+    font-size: 1.35rem;
+  }
+}

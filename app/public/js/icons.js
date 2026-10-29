@@ -16,4 +16,6 @@ function svg(paths, size = 20) {
 export const icons = {
   moon: svg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  cross: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
 };

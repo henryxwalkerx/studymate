@@ -6,6 +6,7 @@ import { isValidExamDate } from '../shared/exam-date.js';
 import { officialModuleUrl } from './modules/catalog.js';
 import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
+import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 
 const MAX_JSON_BODY = 16 * 1024;
@@ -25,7 +26,8 @@ const StartRoundBody = z.object({
 
 const AnswerBody = z.object({
   position: z.number().int().min(0).max(10_000),
-  choice: z.number().int().min(0).max(3),
+  // null: «I don't know» (zählt als falsch, die Erklärung kommt trotzdem)
+  choice: z.number().int().min(0).max(3).nullable(),
   // vom Browser erzeugt (z. B. crypto.randomUUID()), eine pro Antwort
   clientId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
 }).strict();
@@ -184,6 +186,8 @@ export async function handleApi(app, req, res, url) {
           importedAt: module.importedAt,
           objectives: module.objectives,
         },
+        // Fragen zum Üben (ohne Inhalte): wie viele pro Handlungsziel
+        practice: module && entry ? questionCounts(app.db, { number, version: entry.version }) : null,
         canSave: Boolean(user),
         isGuest: Boolean(user?.isGuest),
         examDate: user ? getExamDate(app.db, user.id, number) : null,

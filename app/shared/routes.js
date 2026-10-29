@@ -2,7 +2,7 @@
 // für alle anderen Pfade ohne Dateiendung die App mit Status 404 (echte 404, kein Soft-404).
 // Der Router im Browser nutzt dieselbe Tabelle.
 
-/** @typedef {'home' | 'login' | 'loginConfirm' | 'module'} RouteName */
+/** @typedef {'home' | 'login' | 'loginConfirm' | 'module' | 'practice'} RouteName */
 /** @typedef {{ name: RouteName, params: Record<string, string> }} RouteMatch */
 
 /** @type {Array<{ name: RouteName, pattern: RegExp }>} */
@@ -13,6 +13,8 @@ const ROUTES = [
   { name: 'loginConfirm', pattern: /^\/login\/confirm$/ },
   // Modul-Dashboard; nur die kanonische Nummer (/module/123, nicht /module/M123 oder /module/0123)
   { name: 'module', pattern: /^\/module\/(?<id>[1-9]\d{2})$/ },
+  // Üben; optional nur ein Handlungsziel über ?objective=2
+  { name: 'practice', pattern: /^\/module\/(?<id>[1-9]\d{2})\/practice$/ },
 ];
 
 /**

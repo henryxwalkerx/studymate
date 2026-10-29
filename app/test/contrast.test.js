@@ -48,9 +48,10 @@ function luminance(rgb) {
  * @param {Record<string, string>} tokens
  * @param {string} fg
  * @param {string} bg
+ * @param {string} [under] worauf ein halbtransparenter Hintergrund liegt (Standard: Seite)
  */
-function ratio(tokens, fg, bg) {
-  const base = toRgb(tokens.bg);
+function ratio(tokens, fg, bg, under = 'bg') {
+  const base = toRgb(tokens[under], toRgb(tokens.bg));
   const back = toRgb(tokens[bg], base);
   const front = toRgb(tokens[fg], back);
   const [hi, lo] = [luminance(front), luminance(back)].sort((a, b) => b - a);
@@ -64,6 +65,12 @@ const TEXT_PAIRS = [
   ['danger-text', 'bg'], ['danger-text', 'surface'], ['danger-text', 'danger-soft'],
   ['success-text', 'bg'], ['success-text', 'surface'], ['success-text', 'success-soft'],
   ['amber-text', 'amber-soft'],
+  // Üben: Karte auf surface, darauf Hinweise, Auswertung und gewählte Option (halbtransparent)
+  ['primary-text', 'primary-soft', 'surface'], ['amber-text', 'amber-soft', 'surface'],
+  ['success-text', 'success-soft', 'surface'], ['danger-text', 'danger-soft', 'surface'],
+  ['text-strong', 'primary-soft', 'surface'], ['text-strong', 'amber-soft', 'surface'],
+  ['text-strong', 'success-soft', 'surface'], ['text-strong', 'danger-soft', 'surface'], ['text-strong', 'surface-2'],
+  ['muted', 'surface-2', 'surface'],
   // Hover-Zustände
   // (.btn-ghost wechselt beim Hover auf text-strong, muted auf surface-hover kommt nicht vor)
   ['on-primary', 'primary-hover'], ['text-strong', 'surface-hover'],
@@ -71,6 +78,10 @@ const TEXT_PAIRS = [
 const UI_PAIRS = [
   ['border-control', 'bg'], ['border-control', 'surface'], ['border-control', 'surface-2'],
   ['focus', 'bg'], ['focus', 'surface'], ['danger', 'surface'], ['danger', 'bg'],
+  // Üben: Rahmen gewählter, richtiger und falscher Optionen zur Karte
+  ['primary-text', 'surface'], ['success-text', 'surface'], ['danger-text', 'surface'],
+  // Fokus auf getönten Flächen (gewählte, richtige, falsche Option)
+  ['focus', 'primary-soft', 'surface'], ['focus', 'success-soft', 'surface'], ['focus', 'danger-soft', 'surface'],
 ];
 
 for (const [mode, selector] of [['hell', ':root'], ['dunkel', ':root[data-theme="dark"]']]) {
@@ -78,13 +89,13 @@ for (const [mode, selector] of [['hell', ':root'], ['dunkel', ':root[data-theme=
     const tokens = mode === 'hell' ? readBlock(selector) : { ...readBlock(':root'), ...readBlock(selector) };
     /** @type {string[]} */
     const failures = [];
-    for (const [fg, bg] of TEXT_PAIRS) {
-      const value = ratio(tokens, fg, bg);
-      if (value < 4.5) failures.push(`Text ${fg} auf ${bg}: ${value.toFixed(2)}`);
+    for (const [fg, bg, under] of TEXT_PAIRS) {
+      const value = ratio(tokens, fg, bg, under);
+      if (value < 4.5) failures.push(`Text ${fg} auf ${bg}${under ? ` über ${under}` : ''}: ${value.toFixed(2)}`);
     }
-    for (const [fg, bg] of UI_PAIRS) {
-      const value = ratio(tokens, fg, bg);
-      if (value < 3) failures.push(`Bedienelement ${fg} auf ${bg}: ${value.toFixed(2)}`);
+    for (const [fg, bg, under] of UI_PAIRS) {
+      const value = ratio(tokens, fg, bg, under);
+      if (value < 3) failures.push(`Bedienelement ${fg} auf ${bg}${under ? ` über ${under}` : ''}: ${value.toFixed(2)}`);
     }
     assert.deepEqual(failures, []);
   });
