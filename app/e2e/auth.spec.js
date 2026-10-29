@@ -72,6 +72,18 @@ test('Anmelden: Adresse vor dem Klick sichtbar, Token weg aus der Adresse, Meldu
 
   // Kopfzeile mit Konto und Meldung: Layout und Tippziele auf allen Breiten
   expect(await widthsWithOverflow(page, widthsFor(testInfo.project.name)), 'Scrollleiste').toEqual([]);
+  if (testInfo.project.name === 'phone') {
+    // Mit «Sign out» bleibt die Kopfzeile einzeilig: Sie springt nicht, wenn der Status geladen ist
+    /** @type {string[]} */
+    const tall = [];
+    for (const width of [320, 325, 359, 360, 375, 419, 424, 429, 430, 431]) {
+      await page.setViewportSize({ width, height: 812 });
+      const height = await page.locator('.topbar').evaluate((bar) => bar.getBoundingClientRect().height);
+      if (height > 70) tall.push(`${width} px: ${Math.round(height)} px`);
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(tall, 'zweizeilige Kopfzeile').toEqual([]);
+  }
   expect(await smallTapTargets(page), 'Tippziele unter 44 × 44 px').toEqual([]);
   expect(await axeViolations(page), 'axe').toEqual([]);
 
@@ -132,12 +144,12 @@ test('Gast: «Continue without signing in», Hinweise für Gäste, dann im selbe
 
   // Anmeldeseite für Gäste: Hinweis, kein zweites «Continue without signing in»
   await page.goto(`${STUDYMATE_TEST_URL}/login`);
-  await expect(page.getByText('what you saved as a guest moves to your account.')).toBeVisible();
+  await expect(page.getByText('what you saved as a guest is added to your account.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Continue without signing in' })).toHaveCount(0);
 
   const email = uniqueEmail(testInfo, 'guest');
   await page.goto(await requestLink(page, email));
-  await expect(page.getByText('What you saved as a guest moves to this account.')).toBeVisible();
+  await expect(page.getByText("What you saved as a guest is added to this account. If both have a test date for the same module, the account's date stays.")).toBeVisible();
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   expect(await sessionUser(page)).toEqual({ isGuest: false, email });
@@ -205,4 +217,80 @@ test('Direkter Aufruf der Einlöse-Adresse (wie durch eine fremde Seite) meldet 
 
   await page.goto(link);
   await expect(page.getByText(`You're about to sign in as ${email} on this device.`)).toBeVisible();
+});
+
+test('Bestätigungsseite: Abmelden im anderen Tab – die Seite zeigt den Link weiter richtig, nichts Veraltetes', async ({ page, context, browser }, testInfo) => {
+  const accountY = uniqueEmail(testInfo, 'stale-y');
+  await signIn(page, accountY);
+  // Link für X aus einem anderen Browser anfordern (in diesem ist Y angemeldet)
+  const elsewhere = await browser.newContext();
+  const accountX = uniqueEmail(testInfo, 'stale-x');
+  const link = await requestLink(await elsewhere.newPage(), accountX);
+  await elsewhere.close();
+
+  const confirmTab = await context.newPage();
+  await confirmTab.goto(link);
+  await expect(confirmTab.getByText(`You're about to sign in as ${accountX} on this device.`)).toBeVisible();
+  await expect(confirmTab.getByText(`You're currently signed in as ${accountY}.`)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(confirmTab.locator('#notice-status')).toHaveText("You're signed out.");
+  await expect(confirmTab.getByText(`You're about to sign in as ${accountX} on this device.`)).toBeVisible();
+  await expect(confirmTab.getByText(/currently signed in|already signed in|only works with a sign-in link/)).toHaveCount(0);
+  await confirmTab.getByRole('button', { name: 'Sign in' }).click();
+  await expect(confirmTab.locator('#notice-status')).toHaveText(`Signed in as ${accountX}.`);
+});
+
+test('Bestätigungsseite: Zurück und ein neu eingefügter Link funktionieren', async ({ page, browser }, testInfo) => {
+  const first = uniqueEmail(testInfo, 'back');
+  const link = await requestLink(page, first);
+  await page.goto(link);
+  await expect(page.getByText(`You're about to sign in as ${first} on this device.`)).toBeVisible();
+  await page.getByRole('link', { name: 'StudyMate home' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Learn smarter for your IT modules.');
+  await page.goBack();
+  await expect(page.getByText(`You're about to sign in as ${first} on this device.`)).toBeVisible();
+
+  // Neuen Link in die Adresszeile der offenen Seite einfügen (nur die Sprungmarke ändert sich)
+  const elsewhere = await browser.newContext();
+  const second = uniqueEmail(testInfo, 'pasted');
+  const secondLink = await requestLink(await elsewhere.newPage(), second);
+  await elsewhere.close();
+  await page.goto(secondLink);
+  await expect(page.getByText(`You're about to sign in as ${second} on this device.`)).toBeVisible();
+  expect(new URL(page.url()).hash, 'Token aus der Adresszeile entfernt').toBe('');
+});
+
+test('Bestätigungsseite: Antwort geht nach dem Einlösen verloren – trotzdem angemeldet, keine Fehlermeldung', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'lost-answer');
+  await page.goto(await requestLink(page, email));
+  await expect(page.getByText(`You're about to sign in as ${email} on this device.`)).toBeVisible();
+  await page.route('**/api/auth/magic-link/verify**', async (route) => {
+    await route.fetch();
+    await route.abort('internetdisconnected');
+  });
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+  await expect(page.locator('#notice-status')).toHaveText(`Signed in as ${email}.`);
+});
+
+test('«Continue without signing in» bei Limit (429): passende Meldung statt «offline»', async ({ page }) => {
+  await page.goto(`${STUDYMATE_TEST_URL}/login`);
+  await page.route('**/api/auth/sign-in/anonymous', (route) => route.fulfill({
+    status: 429, contentType: 'application/json', body: JSON.stringify({ code: 'TOO_MANY_REQUESTS' }),
+  }));
+  await page.getByRole('link', { name: 'Continue without signing in' }).click();
+  await expect(page.locator('#guest-error')).toHaveText('There are too many sign-in requests right now. Wait a minute, then try again.');
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/login`);
+});
+
+test('Kopfzeile: Scheitert der erste Statusabruf, bleibt sie leer und füllt sich, sobald das Netz zurück ist', async ({ page }) => {
+  let failing = true;
+  await page.route('**/api/session', (route) => (failing ? route.abort('internetdisconnected') : route.continue()));
+  await page.goto(STUDYMATE_TEST_URL);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Learn smarter for your IT modules.');
+  await expect(page.locator('#account')).toBeEmpty();
+  failing = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#account').getByRole('link', { name: 'Sign in' })).toBeVisible();
 });

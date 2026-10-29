@@ -36,3 +36,20 @@ export function loadCatalog(file) {
 export function officialModuleUrl(number, version) {
   return `https://www.modulbaukasten.ch/module/${number}/${version}/de-DE`;
 }
+
+/**
+ * Passt eine gelesene Modulbeschreibung zum Pilot? Gibt den Grund zurück, wenn nicht.
+ * Angenommen wird genau die Fassung, die für Informatiker/in EFZ 2021 gilt: Katalogversion 4
+ * heisst «4.0»; eine Zwischenfassung wie «4.1» ist eine andere Beschreibung.
+ * @param {{ number: string, language: string, versionLabel: string }} module
+ * @param {CatalogEntry | undefined} entry
+ * @returns {string | null}
+ */
+export function importProblem(module, entry) {
+  if (!entry) return `M${module.number} steht nicht im Katalog.`;
+  if (module.language !== 'de') return `Sprache ${module.language}: Für den Pilot nur deutsche Fassungen.`;
+  if (module.versionLabel !== `${entry.version}.0`) {
+    return `Version ${module.versionLabel} gilt nicht für Informatiker/in EFZ 2021; dort gilt Version ${entry.version}.0.`;
+  }
+  return null;
+}

@@ -1,5 +1,6 @@
 // Gemeinsame Prüfungen für die Browser-Tests: Scrollleiste, Tippziele, Konsolenfehler,
 // Zugänglichkeit (axe) und sichtbarer Fokus.
+import fs from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -86,8 +87,16 @@ export async function tabThrough(page, maxStops = 30) {
  * @param {number} to
  */
 const everyTenPx = (from, to) => Array.from({ length: (to - from) / 10 + 1 }, (_, i) => from + i * 10);
-/** Ränder der Breakpoints (±1 px), dort entstehen Überläufe am ehesten */
-const BREAKPOINT_EDGES = [419, 420, 421, 479, 480, 481, 719, 720, 721];
+/**
+ * Ränder aller Breakpoints aus den Stylesheets (±1 px), dort entstehen Überläufe am ehesten.
+ * Aus dem CSS gelesen, damit ein neuer oder verschobener Breakpoint automatisch mitgeprüft wird.
+ */
+const CSS_DIR = path.resolve(import.meta.dirname, '..', 'public', 'css');
+export const BREAKPOINT_EDGES = [...new Set(fs.readdirSync(CSS_DIR)
+  .filter((file) => file.endsWith('.css'))
+  .flatMap((file) => [...fs.readFileSync(path.join(CSS_DIR, file), 'utf8').matchAll(/\((?:min|max)-width:\s*(\d+)px\)/g)])
+  .flatMap((match) => [Number(match[1]) - 1, Number(match[1]), Number(match[1]) + 1]))]
+  .sort((a, b) => a - b);
 
 /**
  * Breiten ohne horizontale Scrollleiste, lückenlos in 10-px-Schritten:

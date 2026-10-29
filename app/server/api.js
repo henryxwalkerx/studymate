@@ -1,9 +1,9 @@
 // Eigene API unter /api/ (die Anmeldung unter /api/auth/ beantwortet Better Auth).
 // Schreibzugriffe verlangen die eigene Origin (CSRF) und JSON; Antworten sind nie zwischengespeichert.
-import { createHash } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import { isValidExamDate } from '../shared/exam-date.js';
 import { officialModuleUrl } from './modules/catalog.js';
+import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
 
 const MAX_JSON_BODY = 16 * 1024;
@@ -19,29 +19,6 @@ const EXAM_DATE_PATH = /^\/api\/my-modules\/([1-9]\d{2})\/exam-date$/;
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./modules/catalog.js').Catalog} catalog
  */
-
-/**
- * Adresse zu einem noch gültigen Anmeldelink, ohne ihn einzulösen. Die Bestätigungsseite zeigt
- * damit, für welches Konto «Sign in» gilt (gegen untergeschobene Links). Wer das Token hat,
- * könnte es ohnehin einlösen; die Antwort verrät also nichts Neues.
- * Better Auth 1.7.14 speichert «magic-link:» plus SHA-256 des Tokens (base64url) als identifier.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {unknown} token
- * @param {Date} [now]
- * @returns {string | null}
- */
-export function emailForSignInLink(db, token, now = new Date()) {
-  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(token)) return null;
-  const identifier = `magic-link:${createHash('sha256').update(token).digest('base64url')}`;
-  const row = db.prepare('SELECT "value", "expiresAt" FROM "verification" WHERE "identifier" = ?').get(identifier);
-  if (!row || typeof row.expiresAt !== 'string' || row.expiresAt <= now.toISOString()) return null;
-  try {
-    const value = JSON.parse(String(row.value));
-    return value?.type === 'magic-link' && typeof value.email === 'string' ? value.email.trim().toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
 
 class HttpError extends Error {
   /**
@@ -123,6 +100,8 @@ async function currentUser(app, req) {
  * @param {string} number
  */
 function lookupModule(app, number) {
+  // Ohne Katalog lässt sich nichts sagen; «unknown» wäre eine Behauptung über die Nummer
+  if (app.catalog.size === 0) return { state: 'no_catalog', entry: null, module: null };
   const entry = app.catalog.get(number);
   if (!entry) return { state: 'unknown', entry: null, module: null };
   if (!entry.pilot) return { state: 'not_in_pilot', entry, module: null };
@@ -198,6 +177,7 @@ export async function handleApi(app, req, res, url) {
     match = MY_MODULE_PATH.exec(url.pathname);
     if (match) {
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      await readJsonBody(req);
       const user = await currentUser(app, req);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       if (lookupModule(app, match[1]).state !== 'ready') return sendJson(res, 404, { error: 'module_not_ready' });
@@ -212,7 +192,11 @@ export async function handleApi(app, req, res, url) {
       const user = await currentUser(app, req);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       if (lookupModule(app, match[1]).state !== 'ready') return sendJson(res, 404, { error: 'module_not_ready' });
-      const examDate = body?.examDate ?? null;
+      // Nur { examDate: "JJJJ-MM-TT" | null }: ein fehlendes oder falsch geschriebenes Feld löscht nichts
+      if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.hasOwn(body, 'examDate')) {
+        return sendJson(res, 400, { error: 'invalid_body' });
+      }
+      const examDate = body.examDate;
       if (examDate !== null && !isValidExamDate(examDate)) return sendJson(res, 400, { error: 'invalid_exam_date' });
       setExamDate(app.db, user.id, match[1], examDate);
       return sendJson(res, 200, { examDate });

@@ -11,22 +11,32 @@ import { MODULE_901 } from '../fixtures/module-901.js';
 
 export const TEST_SECRET = 'test-secret-only-for-automated-tests-0123456789';
 
+/** Adressen mit diesem Anfang lassen den Test-Mailer scheitern (Fehlerpfad beim Versand) */
+export const FAILING_MAIL_PREFIX = 'mailer.fails.';
+
 /**
+ * @param {{ catalogFile?: string }} [options] catalogFile: anderer Katalog (z. B. ein fehlender)
  * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
  *   app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
  */
-export async function startTestServer() {
+export async function startTestServer({ catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json') } = {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-test-'));
   const config = readConfig({
     STUDYMATE_PORT: '0',
     STUDYMATE_DB: path.join(dir, 'test.db'),
     BETTER_AUTH_SECRET: TEST_SECRET,
-    STUDYMATE_CATALOG: path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'),
+    STUDYMATE_CATALOG: catalogFile,
   });
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
   const app = await startServer(config, {
-    mailer: { delivery: 'terminal', sendSignInLink: async (message) => void sent.push(message) },
+    mailer: {
+      delivery: 'terminal',
+      sendSignInLink: async (message) => {
+        if (message.email.startsWith(FAILING_MAIL_PREFIX)) throw new Error('Testmailer: Versand gescheitert');
+        sent.push(message);
+      },
+    },
   });
   // Synthetisches Modul 901 als «vorbereitet» anlegen (902 bleibt ohne Beschreibung)
   saveModule(app.db, MODULE_901, { sourceFile: 'module-901.js', sourceSha256: 'test' });

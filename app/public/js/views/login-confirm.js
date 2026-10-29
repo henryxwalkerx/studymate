@@ -5,8 +5,8 @@
 // es sonst nicht durch) und mit Weiterleitung, damit das Session-Token nie im JavaScript landet.
 // Danach lädt die App neu, damit überall der neue Stand gilt.
 import { html, renderHtml } from '../html.js';
-import { flashNotice } from '../notice.js';
-import { announceAuthChange, sessionReady } from '../session.js';
+import { flashSessionNotice } from '../notice.js';
+import { announceAuthChange, loadSession, sessionReady } from '../session.js';
 
 export const title = 'Sign in';
 
@@ -19,6 +19,13 @@ const MESSAGES = {
 
 /** Nach dem Einlösen leitet Better Auth hierhin weiter (Erfolg) bzw. auf ?error=… (Fehler) */
 const SIGNED_IN_URL = '/login/confirm?signed-in=1';
+
+/**
+ * Token des geöffneten Links, solange dieses Dokument lebt. Die Adresszeile wird sofort
+ * bereinigt; zeichnet sich die Seite neu (Zurück, Änderung in einem anderen Tab), gilt der Link
+ * trotzdem weiter.
+ */
+let pendingToken = '';
 
 /**
  * Für welche Adresse gilt der Link? null: abgelaufen, schon benutzt oder unbekannt.
@@ -37,9 +44,32 @@ async function emailForLink(token) {
   return (/** @type {{ email: string | null }} */ (await res.json())).email;
 }
 
+/**
+ * Ist der Browser jetzt mit dieser Adresse angemeldet? (Nach einem Abbruch kann das Einlösen
+ * trotzdem geklappt haben: Cookie gesetzt, Antwort verloren.)
+ * @param {string} email
+ */
+async function signedInAs(email) {
+  try {
+    const session = await loadSession();
+    return Boolean(session.user && !session.user.isGuest && session.user.email === email);
+  } catch {
+    return false;
+  }
+}
+
+function finishSignIn() {
+  pendingToken = '';
+  announceAuthChange();
+  flashSessionNotice();
+  location.assign('/');
+}
+
 /** @param {HTMLElement} root */
 export function show(root) {
-  const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? '';
+  const fromLink = new URLSearchParams(location.hash.slice(1)).get('token');
+  if (fromLink) pendingToken = fromLink;
+  const token = pendingToken;
   const failedBefore = new URLSearchParams(location.search).get('error');
   // Token sofort aus der Adresszeile nehmen. Aus dem Verlauf des Browsers lässt sich eine einmal
   // geöffnete Adresse nicht löschen; das Token gilt aber nur einmal und höchstens 10 Minuten.
@@ -57,7 +87,7 @@ export function show(root) {
 
   /**
    * Zeichnet den Teil unter der Überschrift. Lag der Fokus darin (z. B. auf einem Knopf, der
-   * verschwindet), geht er auf das Element mit data-focus.
+   * verschwindet), geht er auf das Element mit data-focus; dieses liest der Screenreader vor.
    * @param {import('../html.js').SafeHtml} content
    */
   const render = (content) => {
@@ -106,17 +136,22 @@ export function show(root) {
     return;
   }
 
-  /** @param {string} email */
-  const showReady = (email, /** @type {import('../session.js').SessionInfo | null} */ session) => {
+  /**
+   * @param {string} email
+   * @param {import('../session.js').SessionInfo | null} session
+   */
+  const showReady = (email, session) => {
     const user = session?.user;
     let note = html``;
-    if (user?.isGuest) note = html`<p class="login-intro">What you saved as a guest moves to this account.</p>`;
-    else if (user && user.email !== email) {
+    if (user?.isGuest) {
+      note = html`<p class="login-intro">What you saved as a guest is added to this account. If both have a test date
+        for the same module, the account's date stays.</p>`;
+    } else if (user && user.email !== email) {
       note = html`<p class="login-intro">You're currently signed in as <span class="break-anywhere">${user.email}</span>.
         Signing in switches to the account above.</p>`;
     }
     render(html`
-      <p class="login-intro">You're about to sign in as <strong class="break-anywhere">${email}</strong> on this device.</p>
+      <p class="login-intro" tabindex="-1" data-focus>You're about to sign in as <strong class="break-anywhere">${email}</strong> on this device.</p>
       ${note}
       <button class="btn btn-primary btn-lg login-submit" type="button" data-action="confirm">Sign in</button>
       <div class="login-status" role="alert"></div>
@@ -145,24 +180,25 @@ export function show(root) {
         });
         const landed = res.redirected ? new URL(res.url) : null;
         if (res.ok && landed?.pathname === '/login/confirm' && landed.searchParams.get('signed-in') === '1') {
-          announceAuthChange();
-          flashNotice(`Signed in as ${email}.`);
-          location.assign('/');
+          finishSignIn();
           return;
         }
         const code = landed?.searchParams.get('error');
         if (res.status === 429) retryable(MESSAGES.rateLimit);
         else if (code === 'INVALID_TOKEN' || code === 'EXPIRED_TOKEN') showProblem(MESSAGES.invalid);
+        else if (await signedInAs(email)) finishSignIn();
         else retryable(MESSAGES.failed);
       } catch {
-        // Netz weg: Das Token gilt noch, also einfach nochmals versuchen
-        retryable(MESSAGES.offline);
+        // Netz weg: Vielleicht hat das Einlösen geklappt und nur die Antwort fehlt; sonst gilt das
+        // Token noch, und ein zweiter Versuch genügt
+        if (await signedInAs(email)) finishSignIn();
+        else retryable(MESSAGES.offline);
       }
     });
   };
 
   const check = async () => {
-    render(html`<p class="login-intro" role="status">Checking your sign-in link…</p>`);
+    render(html`<p class="login-intro" tabindex="-1" data-focus>Checking your sign-in link…</p>`);
     try {
       const [email, session] = await Promise.all([emailForLink(token), sessionReady()]);
       if (!root.contains(area)) return;

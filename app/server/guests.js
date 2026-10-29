@@ -2,11 +2,21 @@
 // Browser, Aufräumen verwaister Gäste nach 30 Tagen und abgelaufener Anmeldelinks.
 
 /**
- * Tabellen mit einer Spalte user_id, deren Zeilen beim Login vom Gast zum Konto wandern.
- * Mit dem Üben kommen weitere dazu.
- * @type {string[]}
+ * Übernahme beim Login, pro Tabelle mit Spalte user_id: ein SQL, das die Zeilen des Gasts
+ * (zweiter Parameter) mit denen des Kontos (erster Parameter) zusammenführt. Was das Konto schon
+ * hat, bleibt; leere Felder füllt der Gast. Danach löscht moveGuestData die Gastzeilen.
+ * Mit dem Üben kommen weitere Tabellen dazu.
+ * @type {Record<string, string>}
  */
-export const GUEST_DATA_TABLES = ['user_module'];
+export const GUEST_DATA_MERGES = {
+  // Gleiches Modul in beiden: Prüfungsdatum des Kontos bleibt, sonst das des Gasts; zuletzt geöffnet = später
+  user_module: `
+    INSERT INTO user_module (user_id, module_number, exam_date, last_opened_at)
+    SELECT ?, module_number, exam_date, last_opened_at FROM user_module WHERE user_id = ?
+    ON CONFLICT (user_id, module_number) DO UPDATE SET
+      exam_date = COALESCE(user_module.exam_date, excluded.exam_date),
+      last_opened_at = max(user_module.last_opened_at, excluded.last_opened_at)`,
+};
 
 export const GUEST_RETENTION_DAYS = 30;
 
@@ -16,15 +26,15 @@ export const GUEST_RETENTION_DAYS = 30;
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {string} guestId
  * @param {string} userId
- * @param {string[]} [tables]
+ * @param {Record<string, string>} [merges]
  * @returns {boolean} ob die Übernahme geklappt hat
  */
-export function moveGuestData(db, guestId, userId, tables = GUEST_DATA_TABLES) {
+export function moveGuestData(db, guestId, userId, merges = GUEST_DATA_MERGES) {
   try {
     db.exec('SAVEPOINT move_guest');
     try {
-      for (const table of tables) {
-        db.prepare(`UPDATE OR IGNORE "${table}" SET user_id = ? WHERE user_id = ?`).run(userId, guestId);
+      for (const [table, merge] of Object.entries(merges)) {
+        db.prepare(merge).run(userId, guestId);
         db.prepare(`DELETE FROM "${table}" WHERE user_id = ?`).run(guestId);
       }
       db.exec('RELEASE move_guest');

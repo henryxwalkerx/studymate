@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { cleanupExpiredLinks, cleanupGuests, moveGuestData } from '../server/guests.js';
-import { safeLogText } from '../server/log-safe.js';
+import { cleanupGuests, moveGuestData } from '../server/guests.js';
 import { createDevMailer } from '../server/mailer.js';
 import { loadAuthSecret } from '../server/secret.js';
+import { authClient } from './helpers/auth-client.js';
 import { cookiesFrom, request, startTestServer } from './helpers/test-server.js';
 
 /** @type {Awaited<ReturnType<typeof startTestServer>>} */
@@ -20,54 +20,7 @@ before(async () => {
 
 after(() => server.stop());
 
-/** @param {string} [cookie] */
-const sameOrigin = (cookie) => ({
-  'Content-Type': 'application/json',
-  Origin: server.origin,
-  ...(cookie ? { Cookie: cookie } : {}),
-});
-
-/**
- * @param {string} email
- * @param {string} [cookie]
- */
-function requestLink(email, cookie) {
-  return request(server.port, 'POST', '/api/auth/sign-in/magic-link', {
-    headers: sameOrigin(cookie),
-    body: JSON.stringify({ email }),
-  });
-}
-
-/** Token aus dem zuletzt «verschickten» Link */
-function lastToken() {
-  const url = new URL(server.sent[server.sent.length - 1].url);
-  return new URLSearchParams(url.hash.slice(1)).get('token') ?? '';
-}
-
-/**
- * Löst ein Token so ein wie die Bestätigungsseite: eigener Header, Weiterleitung bei Erfolg
- * auf /login/confirm?signed-in=1, bei Fehlern auf /login/confirm?error=…
- * @param {string} token
- * @param {string} [cookie]
- * @param {Record<string, string>} [extraHeaders]
- */
-function verify(token, cookie, extraHeaders = {}) {
-  const params = new URLSearchParams({ token, callbackURL: '/login/confirm?signed-in=1', errorCallbackURL: '/login/confirm' });
-  return request(server.port, 'GET', `/api/auth/magic-link/verify?${params}`, {
-    headers: { 'X-StudyMate-Confirm': '1', ...(cookie ? { Cookie: cookie } : {}), ...extraHeaders },
-  });
-}
-
-/** Anzahl Nutzer (Konten und Gäste) */
-const userCount = () => Number(server.app.db.prepare('SELECT count(*) AS n FROM "user"').get()?.n);
-
-/** @param {string} cookie */
-async function session(cookie) {
-  const res = await request(server.port, 'GET', '/api/session', { headers: { Cookie: cookie } });
-  assert.equal(res.status, 200);
-  assert.equal(res.headers['cache-control'], 'no-store');
-  return res.json;
-}
+const { sameOrigin, requestLink, lastToken, verify, session } = authClient(() => server);
 
 test('Magic Link: Link auf die Bestätigungsseite, Token nur gehasht gespeichert, Anmelden, einmalig', async () => {
   // Leerzeichen entfernt der Browser vor dem Senden (checkSchoolEmail); Better Auth lehnt sie ab
@@ -199,14 +152,39 @@ test('Gast: anlegen, dann im selben Browser anmelden – der Gast wird zum Konto
   assert.equal(guestCount(), guestsBefore - 1, 'der Gast wurde nach der Übernahme gelöscht');
 });
 
-test('moveGuestData hängt Zeilen um, lässt Doppelte weg und wirft nie', () => {
+test('moveGuestData führt pro Tabelle zusammen, lässt Doppelte weg und wirft nie', () => {
   const db = server.app.db;
   db.exec('CREATE TABLE IF NOT EXISTS move_test (user_id TEXT NOT NULL, item TEXT NOT NULL, UNIQUE (user_id, item))');
   db.prepare('INSERT INTO move_test VALUES (?, ?), (?, ?), (?, ?)').run('guest-1', 'a', 'guest-1', 'b', 'user-1', 'b');
-  assert.equal(moveGuestData(db, 'guest-1', 'user-1', ['move_test']), true);
+  const merges = { move_test: 'INSERT OR IGNORE INTO move_test (user_id, item) SELECT ?, item FROM move_test WHERE user_id = ?' };
+  assert.equal(moveGuestData(db, 'guest-1', 'user-1', merges), true);
   const rows = db.prepare('SELECT user_id, item FROM move_test ORDER BY item').all();
   assert.deepEqual(rows.map((row) => `${row.user_id}:${row.item}`), ['user-1:a', 'user-1:b']);
-  assert.equal(moveGuestData(db, 'guest-1', 'user-1', ['table_that_does_not_exist']), false);
+  assert.equal(moveGuestData(db, 'guest-1', 'user-1', { table_that_does_not_exist: 'INSERT INTO table_that_does_not_exist SELECT ?, ?' }), false);
+});
+
+test('Gast → Konto: «Meine Module» zusammenführen – Datum des Kontos bleibt, Lücken füllt der Gast', () => {
+  const db = server.app.db;
+  const now = new Date().toISOString();
+  const insertUser = db.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous)
+    VALUES (?, '', ?, 0, ?, ?, ?)`);
+  insertUser.run('merge-guest', 'merge-guest@anon.invalid', now, now, 1);
+  insertUser.run('merge-user', 'merge.user@stu.gbchur.ch', now, now, 0);
+  const row = db.prepare('INSERT INTO user_module (user_id, module_number, exam_date, last_opened_at) VALUES (?, ?, ?, ?)');
+  // Konto: 901 ohne Datum, 902 mit Datum. Gast: 901 und 902 mit Datum, dazu 903
+  row.run('merge-user', '901', null, '2026-10-01T10:00:00.000Z');
+  row.run('merge-user', '902', '2026-12-01', '2026-10-20T10:00:00.000Z');
+  row.run('merge-guest', '901', '2027-03-15', '2026-10-25T10:00:00.000Z');
+  row.run('merge-guest', '902', '2027-01-10', '2026-10-05T10:00:00.000Z');
+  row.run('merge-guest', '903', '2027-02-02', '2026-10-26T10:00:00.000Z');
+  assert.equal(moveGuestData(db, 'merge-guest', 'merge-user'), true);
+  const rows = db.prepare(`SELECT user_id, module_number, exam_date, last_opened_at FROM user_module
+    WHERE user_id IN ('merge-guest', 'merge-user') ORDER BY module_number`).all();
+  assert.deepEqual(rows.map((r) => [r.user_id, r.module_number, r.exam_date, r.last_opened_at]), [
+    ['merge-user', '901', '2027-03-15', '2026-10-25T10:00:00.000Z'],
+    ['merge-user', '902', '2026-12-01', '2026-10-20T10:00:00.000Z'],
+    ['merge-user', '903', '2027-02-02', '2026-10-26T10:00:00.000Z'],
+  ]);
 });
 
 test('cleanupGuests löscht nur alte Gäste ohne gültige Session', () => {
@@ -253,145 +231,4 @@ test('Entwicklungs-Mailer: Link im Terminal und in der Outbox, keine Mail', asyn
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('Einlösen nur per fetch der Bestätigungsseite: Navigationen und fremde Seiten bekommen 403, der Link bleibt gültig', async () => {
-  assert.equal((await requestLink('csrf.victim@stu.gbchur.ch')).status, 200);
-  const token = lastToken();
-  const params = new URLSearchParams({ token, callbackURL: '/' });
-  // Eine fremde Seite setzt location.href = …/verify?token=<Token des Angreifers>
-  const navigation = await request(server.port, 'GET', `/api/auth/magic-link/verify?${params}`, {
-    headers: { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' },
-  });
-  assert.equal(navigation.status, 403);
-  assert.equal(navigation.json?.code, 'CROSS_SITE_REQUEST');
-  assert.equal(navigation.headers['set-cookie'], undefined);
-  const withoutHeader = await request(server.port, 'GET', `/api/auth/magic-link/verify?${params}`);
-  assert.equal(withoutHeader.status, 403);
-  assert.equal(withoutHeader.json?.code, 'CONFIRMATION_REQUIRED');
-  for (const site of ['same-site', 'none']) assert.equal((await verify(token, undefined, { 'Sec-Fetch-Site': site })).status, 403, site);
-
-  const ok = await verify(token, undefined, { 'Sec-Fetch-Site': 'same-origin' });
-  assert.equal(ok.status, 302);
-  assert.match(String(ok.headers['set-cookie']), /session_token=/);
-});
-
-test('Riegel vor Better Auth: Origin beim Schreiben, Body höchstens 16 KB, kein chunked, nie im Cache', async () => {
-  const before = userCount();
-  const noOrigin = await request(server.port, 'POST', '/api/auth/sign-in/anonymous', { headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  assert.equal(noOrigin.status, 403);
-  assert.equal(noOrigin.json?.code, 'INVALID_ORIGIN');
-  assert.equal(noOrigin.headers['cache-control'], 'no-store');
-  const foreign = await request(server.port, 'POST', '/api/auth/sign-in/anonymous', {
-    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' }, body: '{}',
-  });
-  assert.equal(foreign.status, 403);
-  assert.equal(userCount(), before, 'eine fremde Seite zwingt keinen Gast auf');
-
-  // Die Grenze greift schon beim Header, bevor etwas gelesen wird
-  const big = await request(server.port, 'POST', '/api/auth/sign-in/magic-link', { headers: { ...sameOrigin(), 'Content-Length': String(200 * 1024 * 1024) } });
-  assert.equal(big.status, 413);
-  const chunked = await request(server.port, 'POST', '/api/auth/sign-in/magic-link', {
-    headers: { ...sameOrigin(), 'Transfer-Encoding': 'chunked' }, body: JSON.stringify({ email: 'chunked.test@stu.gbchur.ch' }),
-  });
-  assert.equal(chunked.status, 411);
-  const ok = await request(server.port, 'GET', '/api/auth/ok');
-  assert.equal(ok.headers['cache-control'], 'no-store');
-});
-
-test('Limit pro Adresse zählt nur verschickte Links: ungültige oder fremde Anfragen sperren niemanden', async () => {
-  const victim = 'lock.victim@stu.gbchur.ch';
-  const bodies = [{ email: victim, name: 123 }, { email: victim, metadata: 'x' }, { email: [victim] }, { email: victim, callbackURL: 'https://evil.example/' }];
-  for (const body of bodies) {
-    const res = await request(server.port, 'POST', '/api/auth/sign-in/magic-link', { headers: sameOrigin(), body: JSON.stringify(body) });
-    assert.ok(res.status >= 400, `${JSON.stringify(body)}: ${res.status}`);
-  }
-  for (let i = 0; i < 3; i++) {
-    const res = await request(server.port, 'POST', '/api/auth/sign-in/magic-link', {
-      headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' }, body: JSON.stringify({ email: victim }),
-    });
-    assert.equal(res.status, 403);
-  }
-  const sentBefore = server.sent.length;
-  for (let i = 0; i < 3; i++) assert.equal((await requestLink(victim)).status, 200, `Link ${i + 1}`);
-  assert.equal(server.sent.length, sentBefore + 3);
-  const fourth = await requestLink(victim);
-  assert.equal(fourth.status, 429);
-  assert.equal(fourth.json?.code, 'ADDRESS_RATE_LIMITED');
-});
-
-test('Angemeldet: «Continue without signing in» macht aus dem Konto keinen Gast', async () => {
-  assert.equal((await requestLink('stays.user@stu.gbchur.ch')).status, 200);
-  const cookie = cookiesFrom((await verify(lastToken())).headers);
-  const before = userCount();
-  const res = await request(server.port, 'POST', '/api/auth/sign-in/anonymous', { headers: sameOrigin(cookie), body: '{}' });
-  assert.equal(res.status, 400);
-  assert.equal(res.json?.code, 'ALREADY_SIGNED_IN');
-  assert.equal(res.headers['set-cookie'], undefined);
-  assert.equal(userCount(), before);
-  assert.deepEqual((await session(cookie)).user, { isGuest: false, email: 'stays.user@stu.gbchur.ch' });
-});
-
-test('Bestätigungsseite: Adresse zum Link abfragen, ohne ihn einzulösen', async () => {
-  assert.equal((await requestLink('peek.test@stu.gbchur.ch')).status, 200);
-  const token = lastToken();
-  /**
-   * @param {unknown} value
-   * @param {Record<string, string>} [headers]
-   */
-  const peek = (value, headers = sameOrigin()) => request(server.port, 'POST', '/api/sign-in-link', { headers, body: JSON.stringify({ token: value }) });
-  assert.deepEqual((await peek(token)).json, { email: 'peek.test@stu.gbchur.ch' });
-  assert.deepEqual((await peek(token)).json, { email: 'peek.test@stu.gbchur.ch' }, 'Abfragen verbraucht nichts');
-  for (const value of ['', 'x', token.slice(1), `${token}x`, 'a'.repeat(300), 123, null, [token]]) {
-    assert.deepEqual((await peek(value)).json, { email: null }, String(value).slice(0, 40));
-  }
-  assert.equal((await peek(token, { 'Content-Type': 'application/json' })).status, 403, 'ohne Origin');
-  assert.equal((await request(server.port, 'GET', '/api/sign-in-link')).status, 405);
-
-  assert.equal((await verify(token)).status, 302);
-  assert.deepEqual((await peek(token)).json, { email: null }, 'nach dem Einlösen');
-
-  assert.equal((await requestLink('peek.expired@stu.gbchur.ch')).status, 200);
-  const expired = lastToken();
-  server.app.db.prepare("UPDATE verification SET expiresAt = '2000-01-01T00:00:00.000Z' WHERE value LIKE '%peek.expired%'").run();
-  assert.deepEqual((await peek(expired)).json, { email: null }, 'abgelaufen');
-});
-
-test('Proxy-Header vom Client werden ignoriert (kein Fehler, kein Token im Log)', async () => {
-  assert.equal((await requestLink('proxy.test@stu.gbchur.ch')).status, 200);
-  const res = await verify(lastToken(), undefined, { 'X-Forwarded-Proto': '1nvalid:', 'X-Forwarded-Host': 'evil example', Forwarded: 'host=evil.example;proto=https' });
-  assert.equal(res.status, 302, res.text);
-  assert.equal(res.headers.location, `${server.origin}/login/confirm?signed-in=1`);
-});
-
-test('cleanupExpiredLinks löscht nur abgelaufene Anmeldelinks', () => {
-  const db = server.app.db;
-  const now = new Date();
-  const at = (/** @type {number} */ offsetMs) => new Date(now.getTime() + offsetMs).toISOString();
-  const insert = db.prepare('INSERT INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)');
-  insert.run('cleanup-old', 'magic-link:cleanup-old', '{}', at(-1000), at(-700_000), at(-700_000));
-  insert.run('cleanup-new', 'magic-link:cleanup-new', '{}', at(600_000), at(0), at(0));
-  assert.ok(cleanupExpiredLinks(db, now) >= 1);
-  const ids = db.prepare("SELECT id FROM verification WHERE id LIKE 'cleanup-%'").all().map((row) => row.id);
-  assert.deepEqual(ids, ['cleanup-new']);
-});
-
-test('safeLogText: Steuer- und unsichtbare Zeichen werden sichtbar, Tokens ausgeblendet', () => {
-  const ESC = String.fromCharCode(27);
-  const BEL = String.fromCharCode(7);
-  const LINE_SEPARATOR = String.fromCharCode(0x2028);
-  const RIGHT_TO_LEFT = String.fromCharCode(0x202e);
-  const forged = `x\n\n  Anmeldelink: ${ESC}]8;;https://evil.example/${BEL}http://127.0.0.1:4100/login/confirm#token=geheimesToken${ESC}]8;;${BEL}${LINE_SEPARATOR}${RIGHT_TO_LEFT}`;
-  const out = safeLogText(`Invalid callbackURL: ${forged}`);
-  const unsafe = [...out].filter((char) => {
-    const code = char.charCodeAt(0);
-    return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x202e;
-  });
-  assert.deepEqual(unsafe, []);
-  assert.ok(out.includes(`${String.fromCharCode(92)}u001b]8;;`), out);
-  assert.ok(out.includes('#token=…'), out);
-  assert.ok(!out.includes('geheimesToken'), out);
-  assert.equal(safeLogText(new TypeError('kaputt')), 'TypeError: kaputt');
-  assert.equal(safeLogText({ a: 1 }), '{"a":1}');
-  assert.equal(safeLogText('/api/auth/x?token=abc&next=1'), '/api/auth/x?token=…&next=1');
 });

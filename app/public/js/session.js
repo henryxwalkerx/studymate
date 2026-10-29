@@ -2,10 +2,11 @@
 // Der Server sagt über /api/session, wer angemeldet ist (Konto, Gast oder niemand) und wie
 // Anmeldelinks ankommen (in der Entwicklung im Terminal statt per Mail).
 // Bis der Status da ist, bleibt der Konto-Bereich leer: Er behauptet nie «Sign in», solange
-// StudyMate es nicht weiss. Andere Tabs erfahren An- und Abmelden über einen BroadcastChannel;
-// zusätzlich lädt der Status neu, sobald der Tab wieder sichtbar wird.
+// StudyMate es nicht weiss. Scheitert das erste Laden, folgen weitere Versuche. Andere Tabs
+// erfahren An- und Abmelden über einen BroadcastChannel; zusätzlich lädt der Status neu, sobald
+// der Tab wieder sichtbar oder das Netz wieder da ist.
 import { html, renderHtml } from './html.js';
-import { clearNotice, flashNotice, showNotice } from './notice.js';
+import { clearNotice, flashSessionNotice, showNotice } from './notice.js';
 
 /**
  * @typedef {object} SessionInfo
@@ -17,9 +18,11 @@ import { clearNotice, flashNotice, showNotice } from './notice.js';
 let current = null;
 /** Status mindestens einmal geladen (sonst ist «niemand angemeldet» nur eine Vermutung) */
 let known = false;
-/** @type {Promise<SessionInfo | null> | null} */
+/** @type {Promise<void> | null} */
 let firstLoad = null;
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studymate-auth') : null;
+/** Weitere Versuche, wenn der Status beim Start nicht geladen werden kann */
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
 /** @returns {Promise<SessionInfo>} */
 export async function loadSession() {
@@ -32,12 +35,17 @@ export async function loadSession() {
 
 /** Zuletzt geladener Status (oder null, solange er lädt oder nicht geladen werden konnte) */
 export function currentSession() {
-  return current;
+  return known ? current : null;
 }
 
-/** Wartet auf den ersten Status nach dem Start (null, wenn er nicht geladen werden konnte). */
-export function sessionReady() {
-  return firstLoad ?? Promise.resolve(current);
+/**
+ * Wartet, bis der Status nach dem Start einmal geladen wurde, und gibt den jetzigen Stand
+ * zurück, nicht den vom Start: Andere Tabs können ihn inzwischen geändert haben.
+ * @returns {Promise<SessionInfo | null>} null, wenn er nicht geladen werden konnte
+ */
+export async function sessionReady() {
+  await firstLoad;
+  return currentSession();
 }
 
 /**
@@ -76,11 +84,12 @@ export function postAuth(path, body = {}) {
 export function renderAccount() {
   const slot = document.getElementById('account');
   if (!slot) return;
-  if (!current) {
+  const session = currentSession();
+  if (!session) {
     slot.replaceChildren();
     return;
   }
-  const user = current.user;
+  const user = session.user;
   if (user && !user.isGuest) {
     renderHtml(slot, html`
       <span class="account-email" title="${user.email}">${user.email}</span>
@@ -95,8 +104,30 @@ export function renderAccount() {
 }
 
 /**
+ * Macht den Browser zum Gast, falls noch niemand angemeldet ist. Der Status wird dafür frisch
+ * gefragt: Ein veralteter Tab macht kein Konto zum Gast (der Server lehnt das ebenfalls ab).
+ * Wirft bei Netz- oder Serverfehlern; error.status ist dann der HTTP-Status (429: Limit).
+ * @returns {Promise<SessionInfo>}
+ */
+export async function continueAsGuest() {
+  let session = await loadSession();
+  if (!session.user) {
+    const res = await postAuth('/api/auth/sign-in/anonymous');
+    // ALREADY_SIGNED_IN: Inzwischen hat sich in einem anderen Tab jemand angemeldet
+    if (!res.ok && (await res.json().catch(() => ({})))?.code !== 'ALREADY_SIGNED_IN') {
+      throw Object.assign(new Error(`Gast anlegen: Status ${res.status}`), { status: res.status });
+    }
+    session = await loadSession();
+    announceAuthChange();
+  }
+  renderAccount();
+  return session;
+}
+
+/**
  * Richtet den Konto-Bereich ein: Status laden, «Sign out», Abgleich mit anderen Tabs.
  * @param {{ onIdentityChange: () => void }} options Seite neu zeichnen, wenn jemand anderes angemeldet ist
+ * @returns {Promise<void>} erfüllt, sobald der erste Versuch fertig ist
  */
 export function setupAccount({ onIdentityChange }) {
   const slot = document.getElementById('account');
@@ -113,7 +144,7 @@ export function setupAccount({ onIdentityChange }) {
       const res = await postAuth('/api/auth/sign-out');
       if (!res.ok) throw new Error(`Status ${res.status}`);
       announceAuthChange();
-      flashNotice(describeSession(null));
+      flashSessionNotice();
       location.assign('/');
     } catch {
       button.removeAttribute('aria-disabled');
@@ -123,7 +154,7 @@ export function setupAccount({ onIdentityChange }) {
   });
 
   let started = false;
-  /** Status neu laden; hat sich die Person geändert, Seite neu zeichnen und es sagen. */
+  /** Status neu laden; nur wenn sich die Person geändert hat: Kopfzeile und Seite neu, Meldung */
   const refresh = async () => {
     if (!started) return;
     const before = known ? identity(current) : null;
@@ -132,8 +163,8 @@ export function setupAccount({ onIdentityChange }) {
     } catch {
       return;
     }
-    renderAccount();
     if (identity(current) === before) return;
+    renderAccount();
     onIdentityChange();
     // Erster Erfolg nach einem Fehler beim Start: neu zeichnen, aber nichts melden
     if (before !== null) showNotice(describeSession(current));
@@ -146,13 +177,22 @@ export function setupAccount({ onIdentityChange }) {
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) void refresh();
   });
+  window.addEventListener('online', () => void refresh());
+
+  /** @param {number} attempt */
+  const retryLater = (attempt) => {
+    if (known || attempt >= RETRY_DELAYS_MS.length) return;
+    setTimeout(async () => {
+      await refresh();
+      retryLater(attempt + 1);
+    }, RETRY_DELAYS_MS[attempt]);
+  };
 
   firstLoad = loadSession()
-    .catch(() => null)
-    .then((session) => {
+    .catch(() => retryLater(0))
+    .then(() => {
       started = true;
       renderAccount();
-      return session;
     });
   return firstLoad;
 }

@@ -1,8 +1,13 @@
 // Module nachschlagen, «My modules» und Prüfungsdatum über die echte HTTP-Schnittstelle
-// (synthetischer Katalog: 901 vorbereitet, 902 ohne Beschreibung, 903 ausserhalb des Pilots).
+// (synthetischer Katalog: 901 vorbereitet, 902 ohne Beschreibung, 903 ausserhalb des Pilots,
+// 904 für die Reihenfolge von «My modules»).
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { saveModule } from '../server/modules/store.js';
 import { examDateRange, isValidExamDate } from '../shared/exam-date.js';
+import { MODULE_901 } from './fixtures/module-901.js';
+import { captureConsole } from './helpers/auth-client.js';
 import { cookiesFrom, request, startTestServer } from './helpers/test-server.js';
 
 /** @type {Awaited<ReturnType<typeof startTestServer>>} */
@@ -78,7 +83,7 @@ test('Nachschlagen: vorbereitet, ohne Beschreibung, ausserhalb des Pilots, unbek
   }
 });
 
-test('«My modules»: nur mit Session, nur vorbereitete Module, zuletzt geöffnete zuerst', async () => {
+test('«My modules»: nur mit Session, nur vorbereitete Module', async () => {
   const anonymous = await request(server.port, 'POST', '/api/my-modules/901', { headers: jsonHeaders(), body: '{}' });
   assert.equal(anonymous.status, 401);
 
@@ -136,10 +141,12 @@ test('Gast meldet sich an: Module und Prüfungsdatum gehen ins Konto über', asy
   });
   assert.equal(link.status, 200);
   const token = new URLSearchParams(new URL(server.sent[server.sent.length - 1].url).hash.slice(1)).get('token') ?? '';
-  const verified = await request(server.port, 'GET', `/api/auth/magic-link/verify?token=${token}`, {
+  // Wie die Bestätigungsseite: eigener Header und callbackURL (ohne beides lehnt der Server ab)
+  const params = new URLSearchParams({ token, callbackURL: '/login/confirm?signed-in=1', errorCallbackURL: '/login/confirm' });
+  const verified = await request(server.port, 'GET', `/api/auth/magic-link/verify?${params}`, {
     headers: { Cookie: cookie, 'X-StudyMate-Confirm': '1' },
   });
-  assert.equal(verified.status, 200);
+  assert.equal(verified.status, 302);
   const userCookie = cookiesFrom(verified.headers, cookie);
   const list = await request(server.port, 'GET', '/api/my-modules', { headers: { Cookie: userCookie } });
   assert.deepEqual(list.json.modules.map((/** @type {any} */ m) => [m.number, m.examDate]), [['901', date]]);
@@ -165,4 +172,53 @@ test('examDateRange: Grenzen in UTC-Tagen, beide Grenzen gelten noch', () => {
   assert.equal(isValidExamDate(max, now), true);
   assert.equal(isValidExamDate('2025-10-27', now), false);
   assert.equal(isValidExamDate('2029-11-01', now), false);
+});
+
+test('«My modules»: zuletzt geöffnetes Modul zuerst', async () => {
+  saveModule(server.app.db, { ...MODULE_901, number: '904', version: 1, versionLabel: '1.0', title: 'Testmodul Zweitmodul' },
+    { sourceFile: 'module-904.js', sourceSha256: 'test' });
+  const cookie = await guestCookie();
+  /** @param {string} number */
+  const open = async (number) => {
+    assert.equal((await request(server.port, 'POST', `/api/my-modules/${number}`, { headers: jsonHeaders(cookie), body: '{}' })).status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  const order = async () => (await request(server.port, 'GET', '/api/my-modules', { headers: { Cookie: cookie } }))
+    .json.modules.map((/** @type {any} */ m) => m.number);
+  await open('901');
+  await open('904');
+  assert.deepEqual(await order(), ['904', '901']);
+  await open('901');
+  assert.deepEqual(await order(), ['901', '904']);
+});
+
+test('Schreiben verlangt JSON; PUT braucht genau das Feld examDate, sonst bleibt das Datum', async () => {
+  const cookie = await guestCookie();
+  const asText = await request(server.port, 'POST', '/api/my-modules/901', {
+    headers: { ...jsonHeaders(cookie), 'Content-Type': 'text/plain' }, body: '{}',
+  });
+  assert.equal(asText.status, 415);
+  const date = daysFromNow(30);
+  assert.equal((await putExamDate('901', date, cookie)).status, 200);
+  for (const body of ['{}', '{"examdate":"2027-01-01"}', '[]', 'null', '"2027-01-01"']) {
+    const res = await request(server.port, 'PUT', '/api/my-modules/901/exam-date', { headers: jsonHeaders(cookie), body });
+    assert.equal(res.status, 400, body);
+    assert.equal(res.json?.error, 'invalid_body', body);
+  }
+  assert.equal((await lookup('901', cookie)).examDate, date, 'ungültige Bodies löschen nichts');
+});
+
+test('Ohne Modulkatalog: eigener Zustand statt «unknown», Warnung beim Start', async () => {
+  const lines = await captureConsole(async () => {
+    const bare = await startTestServer({ catalogFile: path.join(import.meta.dirname, 'fixtures', 'gibt-es-nicht.json') });
+    try {
+      const res = await request(bare.port, 'GET', '/api/modules/901');
+      assert.equal(res.status, 200);
+      assert.equal(res.json.state, 'no_catalog');
+      assert.equal(res.json.officialUrl, null);
+    } finally {
+      await bare.stop();
+    }
+  });
+  assert.ok(lines.some((line) => line.includes('Kein Modulkatalog') && line.includes('build-catalog')), lines.join('\n'));
 });

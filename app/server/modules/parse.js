@@ -52,8 +52,10 @@ export const ModuleDescriptionSchema = z.object({
 /**
  * Fügt Zeilen zusammen und löst Silbentrennung am Zeilenende auf.
  * @param {string[]} lines
+ * @param {Set<string>} [vocabulary] Wörter des ganzen Dokuments: «DH-|CP» wird zu «DHCP», wenn
+ *   «DHCP» auch sonst vorkommt; «IP-|Adressformat» und «LAN-|WAN» bleiben mit Bindestrich
  */
-export function joinLines(lines) {
+export function joinLines(lines, vocabulary = new Set()) {
   let out = '';
   for (const raw of lines) {
     const line = raw.trim();
@@ -64,8 +66,11 @@ export function joinLines(lines) {
     }
     if (out.endsWith('-')) {
       const nextWord = line.split(/\s+/)[0];
+      const before = /([\p{L}\p{N}]+)-$/u.exec(out)?.[1];
+      const after = /^[\p{L}\p{N}]+/u.exec(line)?.[0];
       if (KEEP_HYPHEN_BEFORE.has(nextWord)) out += ` ${line}`; // «Informatik- und»
       else if (/^\p{Ll}/u.test(line)) out = out.slice(0, -1) + line; // «installie-|rende» → «installierende»
+      else if (before && after && vocabulary.has(before + after)) out = out.slice(0, -1) + line; // «DH-|CP» → «DHCP»
       else out += line; // «IP-|Adressformat» → «IP-Adressformat»
     } else {
       out += ` ${line}`;
@@ -95,18 +100,24 @@ function between(text, start, end) {
 export function parseModuleText(pages) {
   /** @type {string[]} */
   const warnings = [];
+  // Die Überschrift muss die erste Zeile sein; irgendwo im Text genügt nicht (fremde PDFs)
+  const firstLine = (pages[0] ?? '').split('\n').map((line) => line.trim()).find(Boolean) ?? '';
   const language = /** @type {Array<keyof typeof LABELS>} */ (Object.keys(LABELS))
-    .find((lang) => pages[0]?.includes(LABELS[lang].head));
+    .find((lang) => firstLine === LABELS[lang].head);
   if (!language) throw new Error('Unbekanntes Layout: keine Modulidentifikation erkannt.');
   const L = LABELS[language];
   const first = pages[0];
+  /** Alle Wörter des Dokuments, für die Trennung von Abkürzungen über den Zeilenumbruch */
+  const vocabulary = new Set(pages.join('\n').match(/[\p{L}\p{N}]+/gu) ?? []);
+  /** @param {string | null} block */
+  const join = (block) => joinLines((block ?? '').split('\n'), vocabulary);
 
   const number = new RegExp(`${escapeRegex(L.number)}\\s+(\\d{3})`).exec(first)?.[1] ?? '';
-  const title = joinLines((between(first, escapeRegex(L.title), escapeRegex(L.competence)) ?? '').split('\n'));
-  const competence = joinLines((between(first, escapeRegex(L.competence), escapeRegex(L.goals)) ?? '').split('\n'));
+  const title = join(between(first, escapeRegex(L.title), escapeRegex(L.competence)));
+  const competence = join(between(first, escapeRegex(L.competence), escapeRegex(L.goals)));
   const goalsBlock = between(first, escapeRegex(L.goals), escapeRegex(L.field)) ?? '';
   const competenceField = new RegExp(`${escapeRegex(L.field)}\\s+(.+)`).exec(first)?.[1]?.trim() ?? null;
-  const object = joinLines((between(first, escapeRegex(L.object), escapeRegex(L.version)) ?? '').split('\n')) || null;
+  const object = join(between(first, escapeRegex(L.object), escapeRegex(L.version))) || null;
   const versionLabel = new RegExp(`${escapeRegex(L.version)}\\s+(\\d+(?:\\.\\d+)?)`).exec(first)?.[1] ?? '';
   const published = new RegExp(`${L.date}\\s+(\\d{2}\\.\\d{2}\\.\\d{4})`).exec(pages.join('\n'))?.[1] ?? null;
 
@@ -119,14 +130,14 @@ export function parseModuleText(pages) {
   for (const line of goalsBlock.split('\n')) {
     const match = /^(\d{1,2})\s+(.*)$/.exec(line.trim());
     if (match && Number(match[1]) === objectives.length + 1) {
-      if (buffer) objectives[objectives.length - 1].text = joinLines(buffer);
+      if (buffer) objectives[objectives.length - 1].text = joinLines(buffer, vocabulary);
       objectives.push({ number: Number(match[1]), text: '', knowledge: [] });
       buffer = [match[2]];
     } else if (buffer) {
       buffer.push(line);
     }
   }
-  if (buffer) objectives[objectives.length - 1].text = joinLines(buffer);
+  if (buffer) objectives[objectives.length - 1].text = joinLines(buffer, vocabulary);
 
   // Handlungsnotwendige Kenntnisse (ab Seite 2): Zuordnung über die Nummer «n.m», nicht über die Spalte
   /** @type {string[]} */
@@ -165,11 +176,11 @@ export function parseModuleText(pages) {
       warnings.push(`Kenntnis ${item.number} steht in der Tabelle unter Handlungsziel ${item.column}`);
     }
     const goal = objectives.find((objective) => objective.number === item.goal);
-    if (goal) goal.knowledge.push({ number: item.number, text: joinLines(item.lines) });
+    if (goal) goal.knowledge.push({ number: item.number, text: joinLines(item.lines, vocabulary) });
     else warnings.push(`Kenntnis ${item.number} hat kein passendes Handlungsziel`);
   }
 
-  return ModuleDescriptionSchema.parse({
+  const result = ModuleDescriptionSchema.safeParse({
     language,
     number,
     versionLabel,
@@ -182,6 +193,12 @@ export function parseModuleText(pages) {
     objectives,
     warnings,
   });
+  if (!result.success) {
+    // Kurz statt eines ZodError-Dumps: welche Felder fehlen oder nicht passen
+    const fields = [...new Set(result.error.issues.map((issue) => String(issue.path[0] ?? issue.message)))];
+    throw new Error(`Unvollständige Modulidentifikation: ${fields.join(', ')} fehlt oder passt nicht.`);
+  }
+  return result.data;
 }
 
 /**

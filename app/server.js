@@ -166,6 +166,8 @@ export function createRequestHandler(app) {
     try {
       const host = (req.headers.host ?? '').toLowerCase();
       if (!LOCAL_HOST_HEADER.test(host)) return sendText(res, 403, 'Forbidden');
+      // Nur Pfade als Anfrageziel (keine absoluten URLs wie «GET http://…/api/auth/…»)
+      if (!(req.url ?? '/').startsWith('/')) return sendText(res, 400, 'Bad Request');
       // Nur eine Adresse: Cookies gelten pro Host. localhost und [::1] leiten auf die kanonische
       // Adresse um; schreibende Anfragen über eine andere Adresse werden abgelehnt.
       if (host !== app.canonicalHost) {
@@ -245,8 +247,10 @@ export function refuseAuthRequest(req, url, origin) {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin) {
     return { status: 403, code: 'INVALID_ORIGIN' };
   }
-  // Login-CSRF: Ein Link wird nur per fetch der Bestätigungsseite eingelöst, nie als Navigation
-  if (url.pathname === '/api/auth/magic-link/verify' && req.headers[CONFIRM_HEADER] !== '1') {
+  // Login-CSRF: Ein Link wird nur per fetch der Bestätigungsseite eingelöst, nie als Navigation.
+  // Mit callbackURL antwortet Better Auth per Weiterleitung, sonst mit dem Session-Token als JSON.
+  if (url.pathname === '/api/auth/magic-link/verify'
+    && (req.headers[CONFIRM_HEADER] !== '1' || !url.searchParams.get('callbackURL'))) {
     return { status: 403, code: 'CONFIRMATION_REQUIRED' };
   }
   return null;
@@ -295,8 +299,12 @@ export async function startServer(config, overrides = {}) {
     db, origin, trustedOrigins, secret, mailer,
     onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
   });
+  const catalog = loadCatalog(config.catalogFile);
+  if (catalog.size === 0) {
+    console.warn(`Kein Modulkatalog unter ${config.catalogFile}: Module lassen sich nicht nachschlagen. Zuerst: node tools/build-catalog.js`);
+  }
   handler = createRequestHandler({
-    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog: loadCatalog(config.catalogFile),
+    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog,
   });
 
   const cleanup = () => {

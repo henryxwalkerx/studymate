@@ -1,20 +1,23 @@
 // Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Prüfungsdatum und
 // Quelle. Solange das Laden dauert, steht «Looking up M123» da; künstliche Wartezeiten gibt es
 // nicht. Was StudyMate noch nicht kann (Übungen, Fortschritt), zeigt die Seite nicht an.
+// Rahmen mit Zurück-Link, Überschrift und Live-Regionen bleibt stehen (Ansagen funktionieren,
+// der Fokus auf der Überschrift bleibt); nur der Teil darunter wechselt mit dem Zustand.
 import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
 import { moduleLabel } from '../../../shared/modules.js';
 import { html, renderHtml } from '../html.js';
+import { showNotice } from '../notice.js';
+import { continueAsGuest, currentSession, describeSession } from '../session.js';
 
 export const title = 'Module';
 
 const OPENS_NEW_TAB = html`<span class="visually-hidden"> (opens in a new tab)</span>`;
-// In jedem Zustand gleich oben, damit die Überschrift beim Wechsel nicht springt
-const BACK_LINK = html`<a class="back-link" href="/">Start page</a>`;
+const LOADING_TEXT = 'Looking up the official module description…';
 
 /**
  * @typedef {object} ModuleLookup
  * @property {string} number
- * @property {'ready' | 'not_prepared' | 'not_in_pilot' | 'unknown'} state
+ * @property {'ready' | 'not_prepared' | 'not_in_pilot' | 'unknown' | 'no_catalog'} state
  * @property {string | null} officialUrl
  * @property {string | null} catalogTitle
  * @property {{ title: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
@@ -23,24 +26,19 @@ const BACK_LINK = html`<a class="back-link" href="/">Start page</a>`;
  */
 
 /**
+ * @typedef {object} PageState
+ * @property {import('../html.js').SafeHtml} heading
+ * @property {string} [status] Ansage (role=status), z. B. während des Ladens
+ * @property {string} [alert] Fehler (role=alert)
+ * @property {import('../html.js').SafeHtml} [body]
+ */
+
+/**
  * @param {string} isoDate JJJJ-MM-TT
  */
 export function formatDate(isoDate) {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(`${isoDate}T00:00:00Z`));
-}
-
-/**
- * Ersetzt den Inhalt. Lag der Fokus in der Seite (Überschrift oder «Try again»), bekommt ihn
- * die neue Überschrift; sonst bleibt er, wo er ist (z. B. in der Kopfzeile oder beim ersten Laden).
- * @param {HTMLElement} root
- * @param {import('../html.js').SafeHtml} content
- */
-function replaceKeepingFocus(root, content) {
-  const hadFocus = root.contains(document.activeElement);
-  renderHtml(root, content);
-  const heading = root.querySelector('h1');
-  if (hadFocus && heading instanceof HTMLElement) heading.focus();
 }
 
 /**
@@ -67,85 +65,106 @@ export function show(root, params) {
   const controller = new AbortController();
   document.title = `${label} · StudyMate`;
 
-  const showLoading = () => replaceKeepingFocus(root, html`
+  renderHtml(root, html`
     <div class="page module-page">
-      ${BACK_LINK}
+      <a class="back-link" href="/">Start page</a>
       <h1 class="display-title module-title" tabindex="-1">Looking up ${label}</h1>
-      <p class="lead" role="status">Looking up the official module description…</p>
+      <p class="lead module-status" role="status">${LOADING_TEXT}</p>
+      <p class="search-message search-error module-alert" role="alert"></p>
+      <div class="module-body"></div>
     </div>
   `);
+  const heading = /** @type {HTMLElement} */ (root.querySelector('h1'));
+  const status = /** @type {HTMLElement} */ (root.querySelector('.module-status'));
+  const alert = /** @type {HTMLElement} */ (root.querySelector('.module-alert'));
+  const body = /** @type {HTMLElement} */ (root.querySelector('.module-body'));
 
-  const load = async () => {
+  /**
+   * Neuer Zustand. Lag der Fokus im alten Inhalt (z. B. auf «Try again»), geht er auf die
+   * Überschrift statt verloren; die Überschrift selbst bleibt dasselbe Element.
+   * @param {PageState} state
+   */
+  const setState = (state) => {
+    const hadFocus = body.contains(document.activeElement);
+    renderHtml(heading, state.heading);
+    status.textContent = state.status ?? '';
+    alert.textContent = state.alert ?? '';
+    renderHtml(body, state.body ?? html``);
+    if (hadFocus) heading.focus();
+  };
+
+  /** @param {{ focusDate?: boolean }} [options] */
+  const load = async (options = {}) => {
+    setState({ heading: html`Looking up ${label}`, status: LOADING_TEXT });
     try {
       const res = await fetch(`/api/modules/${number}`, { cache: 'no-store', signal: controller.signal });
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const data = /** @type {ModuleLookup} */ (await res.json());
-      if (data.state === 'ready' && data.module) showDashboard(root, data, label, controller.signal);
-      else showUnavailable(root, data, label);
+      if (data.state === 'ready' && data.module) {
+        showDashboard({ body, setState, data, label, signal: controller.signal, focusDate: options.focusDate ?? false, reload: load });
+      } else {
+        showUnavailable(setState, data, label);
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error(error);
-      replaceKeepingFocus(root, html`
-        <div class="page module-page">
-          ${BACK_LINK}
-          <h1 class="display-title module-title" tabindex="-1">${label}</h1>
-          <p class="search-message search-error" role="alert">StudyMate can't be reached. Check your connection and try again.</p>
-          <div class="module-actions">
-            <button class="btn btn-secondary" type="button" data-action="retry">Try again</button>
-          </div>
-        </div>
-      `);
-      root.querySelector('[data-action="retry"]')?.addEventListener('click', () => {
-        showLoading();
-        void load();
+      // Es lädt nichts mehr, also steht auch nicht mehr «Looking up» da
+      setState({
+        heading: html`${label}`,
+        alert: "StudyMate can't be reached. Check your connection and try again.",
+        body: html`<div class="module-actions"><button class="btn btn-secondary" type="button" data-action="retry">Try again</button></div>`,
       });
+      body.querySelector('[data-action="retry"]')?.addEventListener('click', () => void load());
     }
   };
-  showLoading();
   void load();
   return () => controller.abort();
 }
 
 /**
- * Modul ohne vorbereitete Beschreibung, ausserhalb des Pilots oder unbekannt.
- * @param {HTMLElement} root
+ * Modul ohne vorbereitete Beschreibung, ausserhalb des Pilots, unbekannt oder ohne Katalog.
+ * @param {(state: PageState) => void} setState
  * @param {ModuleLookup} data
  * @param {string} label
  */
-function showUnavailable(root, data, label) {
+function showUnavailable(setState, data, label) {
   const message = {
     not_prepared: html`${label} is part of the GBC pilot, but its official description hasn't been prepared in StudyMate yet.`,
     not_in_pilot: html`${label} isn't part of the GBC pilot yet.`,
     unknown: html`${label} isn't on StudyMate's module list. Check the number and try again.`,
+    no_catalog: html`StudyMate's module list isn't available right now, so ${label} can't be looked up. Try again later.`,
     ready: html``,
   }[data.state];
-  replaceKeepingFocus(root, html`
-    <div class="page module-page">
-      ${BACK_LINK}
-      <h1 class="display-title module-title" tabindex="-1">${headingText(label, data.catalogTitle)}</h1>
+  setState({
+    heading: headingText(label, data.catalogTitle),
+    body: html`
       <p class="lead">${message}</p>
       <div class="module-actions">
         <a class="btn btn-primary" href="/">Look up another module</a>
         ${officialLink(data.officialUrl, 'View the official description on modulbaukasten.ch')}
       </div>
-    </div>
-  `);
+    `,
+  });
 }
 
 /**
- * @param {HTMLElement} root
- * @param {ModuleLookup} data
- * @param {string} label
- * @param {AbortSignal} signal
+ * @param {object} options
+ * @param {HTMLElement} options.body
+ * @param {(state: PageState) => void} options.setState
+ * @param {ModuleLookup} options.data
+ * @param {string} options.label
+ * @param {AbortSignal} options.signal
+ * @param {boolean} options.focusDate Fokus ins Datumsfeld (nach «Continue as a guest»)
+ * @param {(options?: { focusDate?: boolean }) => Promise<void>} options.reload
  */
-function showDashboard(root, data, label, signal) {
+function showDashboard({ body, setState, data, label, signal, focusDate, reload }) {
   const module = /** @type {NonNullable<ModuleLookup['module']>} */ (data.module);
   const count = module.objectives.length;
   const range = examDateRange();
-  replaceKeepingFocus(root, html`
-    <div class="page module-page">
-      ${BACK_LINK}
-      <h1 class="display-title module-title" tabindex="-1">${headingText(label, module.title)}</h1>
+  const isGuest = Boolean(currentSession()?.user?.isGuest);
+  setState({
+    heading: headingText(label, module.title),
+    body: html`
       <p class="module-meta">${count} learning ${count === 1 ? 'objective' : 'objectives'} · Version ${module.versionLabel}</p>
 
       <section class="panel" aria-labelledby="objectives-title">
@@ -168,9 +187,16 @@ function showDashboard(root, data, label, signal) {
             </div>
             <p class="field-error" id="exam-date-error" role="alert"></p>
             <p class="exam-status" role="status">${data.examDate ? `Saved: test on ${formatDate(data.examDate)}.` : ''}</p>
-          </form>` : html`
+          </form>
+          ${isGuest ? html`
+            <p class="guest-hint">As a guest, your modules and test dates stay in this browser as long as you open
+              StudyMate at least once a week. Sign in to keep them.</p>` : ''}` : html`
           <p>Sign in or continue as a guest to save the date of your next test.</p>
-          <a class="text-link" href="/login">Sign in</a>`}
+          <div class="module-actions">
+            <a class="text-link" href="/login">Sign in</a>
+            <button class="btn btn-secondary" type="button" data-action="guest">Continue as a guest</button>
+          </div>
+          <p class="field-error" id="guest-error" role="alert"></p>`}
       </section>
 
       <p class="source-note">
@@ -178,20 +204,47 @@ function showDashboard(root, data, label, signal) {
         StudyMate is an unofficial learning aid.
       </p>
       ${data.officialUrl ? html`<p class="source-link">${officialLink(data.officialUrl, 'View the official description')}</p>` : ''}
-    </div>
-  `);
+    `,
+  });
 
-  if (!data.canSave) return;
+  if (!data.canSave) {
+    // Gast direkt hier: danach erscheint das Datumsfeld, und der Fokus steht darin
+    const guestButton = /** @type {HTMLButtonElement} */ (body.querySelector('[data-action="guest"]'));
+    const guestError = /** @type {HTMLElement} */ (body.querySelector('#guest-error'));
+    guestButton.addEventListener('click', async () => {
+      if (guestButton.getAttribute('aria-disabled') === 'true') return;
+      // aria-disabled statt disabled: Der Fokus bleibt auf dem Knopf
+      guestButton.setAttribute('aria-disabled', 'true');
+      guestButton.textContent = 'Continuing as a guest…';
+      guestError.textContent = '';
+      try {
+        const session = await continueAsGuest();
+        if (signal.aborted) return;
+        showNotice(describeSession(session));
+        await reload({ focusDate: true });
+      } catch (error) {
+        if (signal.aborted) return;
+        guestButton.removeAttribute('aria-disabled');
+        guestButton.textContent = 'Continue as a guest';
+        const status = /** @type {{ status?: number }} */ (error)?.status;
+        guestError.textContent = status === 429
+          ? 'There are too many requests right now. Wait a minute, then try again.'
+          : "StudyMate can't be reached. Check your connection and try again.";
+      }
+    });
+    return;
+  }
+
   // Für «My modules» merken (nur mit Session; Fehler hier stören die Seite nicht)
   void fetch(`/api/my-modules/${data.number}`, {
     method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
   }).catch(() => {});
 
-  const form = /** @type {HTMLFormElement} */ (root.querySelector('.exam-form'));
-  const input = /** @type {HTMLInputElement} */ (root.querySelector('#exam-date'));
-  const error = /** @type {HTMLElement} */ (root.querySelector('#exam-date-error'));
-  const status = /** @type {HTMLElement} */ (root.querySelector('.exam-status'));
-  const rangeMessage = `Choose a date between ${formatDate(range.min)} and ${formatDate(range.max)}.`;
+  const form = /** @type {HTMLFormElement} */ (body.querySelector('.exam-form'));
+  const input = /** @type {HTMLInputElement} */ (body.querySelector('#exam-date'));
+  const error = /** @type {HTMLElement} */ (body.querySelector('#exam-date-error'));
+  const status = /** @type {HTMLElement} */ (body.querySelector('.exam-status'));
+  if (focusDate) input.focus();
   let saved = data.examDate;
   let busy = false;
 
@@ -207,6 +260,11 @@ function showDashboard(root, data, label, signal) {
     input.setAttribute('aria-describedby', 'exam-date-error');
     input.focus();
   };
+  // Bereich erst beim Absenden: Die Seite kann über Mitternacht offen bleiben
+  const rangeMessage = () => {
+    const { min, max } = examDateRange();
+    return `Choose a date between ${formatDate(min)} and ${formatDate(max)}.`;
+  };
 
   input.addEventListener('input', () => {
     clearError();
@@ -219,17 +277,21 @@ function showDashboard(root, data, label, signal) {
     if (busy) return;
     clearError();
     // Halb ausgefülltes Feld: value ist leer, darf aber kein gespeichertes Datum löschen
-    if (input.validity.badInput) return showError('Enter a complete date with day, month and year.');
+    if (input.validity.badInput) {
+      return showError(saved
+        ? 'Enter a complete date with day, month and year, or clear all parts to remove the date.'
+        : 'Enter a complete date with day, month and year.');
+    }
     const examDate = input.value || null;
     if (examDate === null && saved === null) return showError('Choose the date of your next test first.');
-    if (examDate !== null && !isValidExamDate(examDate)) return showError(rangeMessage);
+    if (examDate !== null && !isValidExamDate(examDate)) return showError(rangeMessage());
     busy = true;
     try {
       const res = await fetch(`/api/my-modules/${data.number}/exam-date`, {
         method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ examDate }), signal,
       });
-      if (res.status === 400) return showError(rangeMessage);
+      if (res.status === 400) return showError(rangeMessage());
       if (res.status === 401) return showError('Your session has ended. Reload the page to sign in or continue as a guest.');
       if (!res.ok) throw new Error(`Status ${res.status}`);
       status.textContent = examDate ? `Saved: test on ${formatDate(examDate)}.` : 'Test date removed.';

@@ -44,6 +44,7 @@ test('Dashboard ohne Session: Handlungsziele, Quelle, offizieller Link, Hinweis 
   await expect(nextTest).toContainText('Sign in or continue as a guest to save the date of your next test.');
   await expect(nextTest.getByRole('textbox')).toHaveCount(0);
   await expect(nextTest.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  await expect(nextTest.getByRole('button', { name: 'Continue as a guest' })).toBeVisible();
 
   await expect(page.getByText(/Official module description from the Modulbaukasten of ICT-Berufsbildung Schweiz, version 2\.0, dated 01\.02\.2026\./))
     .toBeVisible();
@@ -162,7 +163,7 @@ test('Gast: Prüfungsdatum speichern, bleibt nach dem Neuladen, erscheint unter 
     await dateInput.focus();
     await page.keyboard.type('03');
     await nextTest.getByRole('button', { name: 'Save date' }).click();
-    await expect(alert).toHaveText('Enter a complete date with day, month and year.');
+    await expect(alert).toHaveText('Enter a complete date with day, month and year, or clear all parts to remove the date.');
     await page.reload();
     await expect(dateInput).toHaveValue(EXAM_DATE);
   }
@@ -254,4 +255,60 @@ test('Zurück während des Ladens: Die verspätete Antwort ersetzt die Startseit
   await page.waitForTimeout(500);
   await expect(heading).toHaveText('Learn smarter for your IT modules.');
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+});
+
+test('Dashboard: «Continue as a guest» bleibt auf der Seite, danach Datumsfeld mit Fokus und Hinweis für Gäste', async ({ page }, testInfo) => {
+  const errors = collectPageErrors(page);
+  await page.goto(`${STUDYMATE_TEST_URL}/module/901`);
+  const nextTest = page.getByRole('region', { name: 'Next test' });
+  await nextTest.getByRole('button', { name: 'Continue as a guest' }).click();
+  const dateInput = nextTest.getByLabel('Date of your next test in M901');
+  await expect(dateInput).toBeVisible();
+  await expect(dateInput).toBeFocused();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/module/901`);
+  await expect(page.locator('#notice-status')).toHaveText("You're using StudyMate as a guest.");
+  await expect(nextTest).toContainText('As a guest, your modules and test dates stay in this browser as long as you open StudyMate at least once a week. Sign in to keep them.');
+  await settle(page);
+  await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-module-guest-hint.png`), fullPage: true });
+  expect(await axeViolations(page), 'axe').toEqual([]);
+  expect(await smallTapTargets(page), 'Tippziele unter 44 × 44 px').toEqual([]);
+  expect(errors, 'Konsolenfehler').toEqual([]);
+});
+
+test('Datum: speichern, leeren, wieder speichern ohne Neuladen; Doppelklick schickt genau eine Anfrage', async ({ page }) => {
+  await continueAsGuest(page);
+  await page.goto(`${STUDYMATE_TEST_URL}/module/901`);
+  const nextTest = page.getByRole('region', { name: 'Next test' });
+  const dateInput = nextTest.getByLabel('Date of your next test in M901');
+  const status = nextTest.getByRole('status');
+  const save = nextTest.getByRole('button', { name: 'Save date' });
+  /** @type {string[]} */
+  const puts = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') puts.push(request.url());
+  });
+
+  await dateInput.fill(EXAM_DATE);
+  await save.dblclick();
+  await expect(status).toHaveText(`Saved: test on ${EXAM_DATE_TEXT}.`);
+  expect(puts, 'Doppelklick: eine Anfrage').toHaveLength(1);
+
+  await dateInput.fill('');
+  await save.click();
+  await expect(status).toHaveText('Test date removed.');
+  await dateInput.fill(EXAM_DATE);
+  await save.click();
+  await expect(status).toHaveText(`Saved: test on ${EXAM_DATE_TEXT}.`);
+  expect(puts).toHaveLength(3);
+});
+
+test('Ohne Modulkatalog: ehrlicher Hinweis statt «Check the number»', async ({ page }) => {
+  await page.route('**/api/modules/123', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ number: '123', state: 'no_catalog', officialUrl: null, catalogTitle: null, module: null, canSave: false, examDate: null }),
+  }));
+  await page.goto(`${STUDYMATE_TEST_URL}/module/123`);
+  await expect(page.getByText("StudyMate's module list isn't available right now, so M123 can't be looked up. Try again later.")).toBeVisible();
+  await expect(page.getByText(/Check the number/)).toHaveCount(0);
 });

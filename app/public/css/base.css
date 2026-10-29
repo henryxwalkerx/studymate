@@ -254,8 +254,10 @@ h1[tabindex="-1"]:focus {
 }
 
 /* Hell/Dunkel-Umschalter: Text bleibt sichtbar, der Zustand steht in aria-pressed */
+/* Schmal genug, dass auch «Sign out» ab 320 px in eine Zeile passt (die Kopfzeile springt sonst
+   beim Laden des Anmeldestatus) */
 .theme-toggle {
-  padding: 0 12px;
+  padding: 0 8px;
 }
 
 /* Eingeschaltet: Rahmen zusätzlich zur Farbe */
@@ -370,7 +372,14 @@ h1[tabindex="-1"]:focus {
 
 /* ---------- Ab grösseren Handys ---------- */
 
-@media (min-width: 420px) {
+@media (min-width: 360px) {
+  .theme-toggle {
+    padding: 0 12px;
+  }
+}
+
+/* Name neben dem Logo erst, wenn auch «Sign out» daneben Platz hat */
+@media (min-width: 430px) {
   .brand-name {
     position: static;
     width: auto;

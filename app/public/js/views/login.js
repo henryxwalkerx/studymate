@@ -4,14 +4,12 @@
 // und Dateien «on your account», «free of charge»), fehlen bis zu ihrer Funktion; das
 // Projektteam mit Fotos braucht vorher das Einverständnis beider Personen.
 // Wer schon mit Konto angemeldet ist, sieht das statt des Formulars; Gäste erfahren, dass ihre
-// Daten beim Anmelden mitkommen.
+// Daten beim Anmelden mitkommen. Solange der Status lädt, wartet das Absenden darauf.
 import { SCHOOL_EMAIL_DOMAIN, SCHOOL_EMAIL_ERRORS, checkSchoolEmail } from '../../../shared/school-email.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
 import { navigate } from '../router.js';
-import {
-  announceAuthChange, currentSession, describeSession, loadSession, postAuth, renderAccount, sessionReady,
-} from '../session.js';
+import { continueAsGuest, currentSession, describeSession, postAuth, sessionReady } from '../session.js';
 
 export const title = 'Sign in';
 
@@ -20,6 +18,13 @@ const SERVER_ERRORS = {
   rateLimit: 'There are too many sign-in requests right now. Wait a minute, then try again.',
   offline: "StudyMate can't be reached. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
+};
+
+/** @param {unknown} error */
+const guestErrorText = (error) => {
+  const status = /** @type {{ status?: number }} */ (error)?.status;
+  if (status === 429) return SERVER_ERRORS.rateLimit;
+  return status ? SERVER_ERRORS.unknown : SERVER_ERRORS.offline;
 };
 
 /**
@@ -65,7 +70,7 @@ export function show(root) {
         <h1 class="login-title" tabindex="-1">Sign in</h1>
         <p class="login-intro">Use your school email address.</p>
         <p class="login-intro login-guest-note" hidden>You're using StudyMate as a guest. When you sign in in this browser,
-          what you saved as a guest moves to your account.</p>
+          what you saved as a guest is added to your account.</p>
         <form class="login-form" novalidate>
           <label class="field-label" for="email">School email</label>
           <input class="input" id="email" name="email" type="email" autocomplete="email"
@@ -96,10 +101,14 @@ export function show(root) {
   const guestLink = /** @type {HTMLAnchorElement} */ (root.querySelector('[data-action="guest"]'));
   const guestError = /** @type {HTMLElement} */ (root.querySelector('#guest-error'));
 
+  const controller = new AbortController();
+  /** Formular schon benutzt: dann nicht mehr durch den Hinweis für Angemeldete ersetzen */
+  let used = false;
+
   // Status kommt evtl. erst nach dem Zeichnen: Konto → Hinweis statt Formular, Gast → Hinweis
   const adapt = (/** @type {import('../session.js').SessionInfo | null} */ session) => {
-    if (!root.contains(form)) return;
-    if (session?.user && !session.user.isGuest) {
+    if (!root.contains(form) || controller.signal.aborted) return;
+    if (session?.user && !session.user.isGuest && !used) {
       showSignedIn(root, session.user.email ?? '');
       return;
     }
@@ -159,7 +168,14 @@ export function show(root) {
     // aria-disabled statt disabled: Der Fokus bleibt auf dem Knopf
     submit.setAttribute('aria-disabled', 'true');
     submit.textContent = 'Sending…';
+    used = true;
     try {
+      // Erst wissen, wer angemeldet ist: Ein Konto bekommt den Hinweis statt eines neuen Links
+      const session = await sessionReady();
+      if (session?.user && !session.user.isGuest) {
+        showSignedIn(root, session.user.email ?? '');
+        return;
+      }
       const res = await postAuth('/api/auth/sign-in/magic-link', { email: result.email });
       if (res.ok) {
         showSent(result.email);
@@ -183,7 +199,7 @@ export function show(root) {
   });
 
   // Ohne Konto weiter: Gast anlegen (damit Module und Prüfungsdaten gespeichert werden), dann zur
-  // Startseite. Der Status wird frisch gefragt: Ein veralteter Tab macht kein Konto zum Gast.
+  // Startseite, ausser man hat die Seite inzwischen verlassen.
   guestLink.addEventListener('click', async (event) => {
     event.preventDefault();
     if (guestLink.getAttribute('aria-disabled') === 'true') return;
@@ -191,21 +207,17 @@ export function show(root) {
     guestLink.textContent = 'Continuing as a guest…';
     guestError.textContent = '';
     try {
-      let session = await loadSession();
-      if (!session.user) {
-        const res = await postAuth('/api/auth/sign-in/anonymous');
-        // ALREADY_SIGNED_IN: In einem anderen Tab hat sich inzwischen jemand angemeldet
-        if (!res.ok && (await res.json().catch(() => ({})))?.code !== 'ALREADY_SIGNED_IN') throw new Error(`Status ${res.status}`);
-        session = await loadSession();
-        announceAuthChange();
-      }
-      renderAccount();
+      const session = await continueAsGuest();
+      if (controller.signal.aborted) return;
       navigate('/');
       showNotice(describeSession(session));
-    } catch {
+    } catch (error) {
+      if (controller.signal.aborted) return;
       guestLink.removeAttribute('aria-disabled');
       guestLink.textContent = 'Continue without signing in';
-      guestError.textContent = SERVER_ERRORS.offline;
+      guestError.textContent = guestErrorText(error);
     }
   });
+
+  return () => controller.abort();
 }

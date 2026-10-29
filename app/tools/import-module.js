@@ -11,7 +11,7 @@ import path from 'node:path';
 import { readConfig } from '../server/config.js';
 import { migrate, openDatabase } from '../server/db.js';
 import { MIGRATIONS } from '../server/migrations.js';
-import { loadCatalog } from '../server/modules/catalog.js';
+import { importProblem, loadCatalog } from '../server/modules/catalog.js';
 import { extractPdfPages, parseModuleText } from '../server/modules/parse.js';
 import { saveModule } from '../server/modules/store.js';
 
@@ -36,12 +36,8 @@ for (const file of files) {
   try {
     const bytes = fs.readFileSync(file);
     const module = parseModuleText(await extractPdfPages(new Uint8Array(bytes)));
-    const entry = catalog.get(module.number);
-    if (!entry) throw new Error(`M${module.number} steht nicht im Katalog.`);
-    if (module.language !== 'de') throw new Error(`Sprache ${module.language}: Für den Pilot nur deutsche Fassungen.`);
-    if (module.version !== entry.version) {
-      throw new Error(`Version ${module.versionLabel} gilt nicht für Informatiker/in EFZ 2021; dort gilt Version ${entry.version}.`);
-    }
+    const problem = importProblem(module, catalog.get(module.number));
+    if (problem) throw new Error(problem);
     saveModule(db, module, { sourceFile: name, sourceSha256: createHash('sha256').update(bytes).digest('hex') });
     const knowledge = module.objectives.reduce((sum, objective) => sum + objective.knowledge.length, 0);
     console.log(`✓ M${module.number} V${module.versionLabel}: ${module.objectives.length} Handlungsziele, ${knowledge} Kenntnisse`

@@ -8,13 +8,14 @@
 // Weitere Riegel (nur eigene Seiten, Body-Grenze, Einlösen nur per fetch) stehen in server.js.
 // - Datensparsam: Sessions speichern weder IP noch Browserkennung; Telemetrie ist aus.
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from 'better-auth/api';
 import { getMigrations } from 'better-auth/db/migration';
 import { toNodeHandler } from 'better-auth/node';
 import { anonymous } from 'better-auth/plugins/anonymous';
 import { magicLink } from 'better-auth/plugins/magic-link';
 import { checkSchoolEmail } from '../shared/school-email.js';
 import { safeLogText } from './log-safe.js';
+import { deleteSignInLink } from './sign-in-links.js';
 
 /** Better Auth liest die Client-IP nur aus Headern; der Server setzt diesen aus der Verbindung. */
 export const CLIENT_IP_HEADER = 'x-studymate-client-ip';
@@ -67,6 +68,11 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
     database: db,
     trustedOrigins,
     telemetry: { enabled: false },
+    // API-Fehler werden zu Antworten, ohne dass Better Auth sie roh ins Terminal schreibt; andere
+    // Fehler landen im catch von server.js (dort entschärft geloggt)
+    onAPIError: { throw: true },
+    // Diese Antworten enthalten das Session-Token; StudyMate fragt den Status über /api/session
+    disabledPaths: ['/get-session', '/list-sessions'],
     logger: {
       level: /** @type {const} */ ('warn'),
       // Better Auth gibt Eingaben roh aus (z. B. «Invalid callbackURL: …»): erst entschärfen
@@ -122,21 +128,40 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
         }
         if (recentLinks(check.email).length >= LINKS_PER_ADDRESS.max) throw tooManyLinks();
       }),
+      // Gast angelegt: Die Antwort enthielte das Session-Token; der Browser braucht nur das Cookie
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== '/sign-in/anonymous' || isAPIError(ctx.context.returned)) return undefined;
+        return ctx.json({ ok: true });
+      }),
     },
     plugins: [
       magicLink({
         expiresIn: LINK_VALID_SECONDS,
         storeToken: 'hashed',
         sendMagicLink: async ({ email, token }) => {
-          // Läuft nach Origin-, CSRF- und Formatprüfung: erst jetzt zählt der Link
+          // Läuft nach Origin-, CSRF- und Formatprüfung: erst jetzt zählt der Link. Better Auth hat
+          // ihn schon gespeichert; was nicht verschickt wird, wird wieder gelöscht (samt Adresse).
           const address = email.trim().toLowerCase();
           const recent = recentLinks(address);
-          if (recent.length >= LINKS_PER_ADDRESS.max) throw tooManyLinks();
-          recent.push(Date.now());
+          if (recent.length >= LINKS_PER_ADDRESS.max) {
+            deleteSignInLink(db, token);
+            throw tooManyLinks();
+          }
+          const sentAt = Date.now();
+          recent.push(sentAt);
           linksPerAddress.set(address, recent);
           // Token im Fragment (#): Es geht nie an den Server, ein Scanner verbraucht nichts
           const url = `${origin}/login/confirm#token=${encodeURIComponent(token)}`;
-          await mailer.sendSignInLink({ email: address, url });
+          try {
+            await mailer.sendSignInLink({ email: address, url });
+          } catch (error) {
+            // Nicht verschickt: zählt nicht
+            const times = linksPerAddress.get(address) ?? [];
+            const index = times.indexOf(sentAt);
+            if (index >= 0) times.splice(index, 1);
+            deleteSignInLink(db, token);
+            throw error;
+          }
         },
       }),
       anonymous({

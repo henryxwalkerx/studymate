@@ -26,6 +26,11 @@
   color: var(--muted);
 }
 
+/* Ansage während des Ladens; leer ohne Höhe, bleibt aber als Live-Region im DOM */
+.module-status:not(:empty) {
+  margin-top: 8px;
+}
+
 .module-actions {
   display: flex;
   flex-wrap: wrap;
@@ -91,6 +96,16 @@
 
 .exam-status:not(:empty) {
   margin-top: 8px;
+}
+
+.panel .module-actions {
+  margin-top: 12px;
+}
+
+.guest-hint {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .source-note {

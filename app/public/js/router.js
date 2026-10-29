@@ -43,8 +43,11 @@ function markCurrentLinks() {
   }
 }
 
-/** @param {{ focus: boolean }} options */
-function showCurrent({ focus }) {
+/**
+ * @param {{ focus: boolean, scroll?: boolean }} options focus: Überschrift fokussieren;
+ *   scroll: nach oben (Standard wie focus; beim Neuzeichnen für andere Tabs nicht)
+ */
+function showCurrent({ focus, scroll = focus }) {
   const root = document.getElementById('app');
   if (!root) return;
   const previousCleanup = cleanup;
@@ -71,16 +74,20 @@ function showCurrent({ focus }) {
   }
   markCurrentLinks();
 
+  if (scroll) window.scrollTo(0, 0);
   if (focus) {
-    window.scrollTo(0, 0);
     const heading = root.querySelector('h1');
-    if (heading instanceof HTMLElement) heading.focus();
+    if (heading instanceof HTMLElement) heading.focus({ preventScroll: !scroll });
   }
 }
 
-/** Zeichnet die aktuelle Seite neu, ohne den Fokus zu bewegen (z. B. nach An- oder Abmelden in einem anderen Tab). */
+/**
+ * Zeichnet die aktuelle Seite neu (z. B. nach An- oder Abmelden in einem anderen Tab), ohne zu
+ * scrollen. Lag der Fokus in der Seite, geht er auf die Überschrift statt verloren.
+ */
 export function refreshView() {
-  showCurrent({ focus: false });
+  const root = document.getElementById('app');
+  showCurrent({ focus: Boolean(root?.contains(document.activeElement)), scroll: false });
 }
 
 /** @param {string} path Pfad mit Query und Sprungmarke */
@@ -112,10 +119,13 @@ export function startRouter() {
     event.preventDefault();
     navigate(url.pathname + url.search + url.hash);
   });
-  window.addEventListener('popstate', () => {
-    // Nur die Sprungmarke hat sich geändert: Seite und Eingaben bleiben
-    if (location.pathname + location.search === shownPage) return;
+  // Nur die Sprungmarke hat sich geändert: Seite und Eingaben bleiben. Ausnahme: ein neuer
+  // Anmeldelink (#token=…), z. B. in die Adresszeile einer offenen Bestätigungsseite eingefügt
+  const onHistory = () => {
+    if (location.pathname + location.search === shownPage && !/(?:^#|&)token=/.test(location.hash)) return;
     showCurrent({ focus: true });
-  });
+  };
+  window.addEventListener('popstate', onHistory);
+  window.addEventListener('hashchange', onHistory);
   showCurrent({ focus: false });
 }

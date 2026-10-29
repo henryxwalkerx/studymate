@@ -30,26 +30,26 @@ export function showNotice(text, kind = 'info') {
 }
 
 /**
- * Merkt eine Meldung für die Seite nach einem vollen Neuladen (z. B. nach dem Abmelden).
- * Ohne sessionStorage (privates Fenster, gesperrt) entfällt die Meldung; sonst ändert sich nichts.
- * @param {string} text
+ * Merkt sich für die Seite nach einem vollen Neuladen (An- oder Abmelden), dass sie den
+ * Anmeldestatus melden soll. Den Text bildet erst die neue Seite aus dem dann geladenen Status,
+ * damit Meldung und Kopfzeile nie verschiedene Dinge sagen (z. B. wenn ein anderer Tab
+ * inzwischen ab- oder angemeldet hat). Ohne sessionStorage entfällt die Meldung.
  */
-export function flashNotice(text) {
+export function flashSessionNotice() {
   try {
-    sessionStorage.setItem(FLASH_KEY, text);
+    sessionStorage.setItem(FLASH_KEY, 'session');
   } catch {
     // Meldung entfällt
   }
 }
 
-/** Beim Start: gemerkte Meldung einmal zeigen. */
-export function showFlashedNotice() {
-  let text = null;
+/** Beim Start: Soll der Anmeldestatus gemeldet werden? (Nur einmal true.) */
+export function takeFlashedSessionNotice() {
   try {
-    text = sessionStorage.getItem(FLASH_KEY);
+    const flagged = sessionStorage.getItem(FLASH_KEY) === 'session';
     sessionStorage.removeItem(FLASH_KEY);
+    return flagged;
   } catch {
-    // nichts gemerkt
+    return false;
   }
-  if (text) showNotice(text);
 }
