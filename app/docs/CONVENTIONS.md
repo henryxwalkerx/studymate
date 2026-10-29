@@ -15,7 +15,7 @@
 
 - Look von Lernfluss: Farben, Systemschrift, Hell/Dunkel mit Umschalter.
 - Farben nur als Tokens in `public/css/tokens.css`, nie als Hex-Wert in anderen Dateien.
-- Bausteine (Klassen) stehen in `public/css/base.css`: `.btn` mit `-primary`/`-secondary`/`-ghost`/`-lg`, `.input`, `.chip`, `.page`, `.display-title`, `.lead`, `.visually-hidden`.
+- Bausteine (Klassen) stehen in `public/css/base.css`: `.btn` mit `-primary`/`-secondary`/`-ghost`/`-danger` (endgültige Aktionen wie Gastdaten löschen)/`-lg`, `.input`, `.chip`, `.page`, `.display-title`, `.lead`, `.visually-hidden`.
 
 ## HTML und Sicherheit
 
