@@ -23,10 +23,11 @@ export async function axeViolations(page) {
 }
 
 /**
- * Geht mit Tab durch die Seite und meldet fokussierte Elemente ohne sichtbaren Fokusrahmen.
+ * Geht mit Tab durch die Seite und meldet fokussierte Elemente ohne sichtbaren Fokusrahmen
+ * und solche, die nach dem Scrollen unter der festen Kopfzeile liegen.
  * @param {import('@playwright/test').Page} page
  * @param {number} [maxStops]
- * @returns {Promise<{ stops: number, invisible: string[] }>}
+ * @returns {Promise<{ stops: number, invisible: string[], obscured: string[] }>}
  */
 export async function tabThrough(page, maxStops = 30) {
   await page.evaluate(() => {
@@ -34,6 +35,8 @@ export async function tabThrough(page, maxStops = 30) {
   });
   /** @type {string[]} */
   const invisible = [];
+  /** @type {string[]} */
+  const obscured = [];
   /** @type {string[]} */
   const seen = [];
   for (let i = 0; i < maxStops; i++) {
@@ -60,13 +63,22 @@ export async function tabThrough(page, maxStops = 30) {
       const contrast = (hi + 0.05) / (lo + 0.05);
       const visible = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 && opaque && contrast >= 3;
       const label = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-      return { key: `${el.tagName.toLowerCase()} «${label}»`, visible };
+      // WCAG 2.4.11: Der Browser scrollt zum Fokus; die feste Kopfzeile darf ihn nicht verdecken
+      const topbar = document.querySelector('.topbar');
+      let obscured = false;
+      if (topbar && !topbar.contains(el) && getComputedStyle(topbar).position !== 'static') {
+        const bar = topbar.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        obscured = rect.top < bar.bottom - 1 && rect.bottom > bar.top;
+      }
+      return { key: `${el.tagName.toLowerCase()} «${label}»`, visible, obscured };
     });
     if (!info || seen.includes(info.key)) break;
     seen.push(info.key);
     if (!info.visible) invisible.push(info.key);
+    if (info.obscured) obscured.push(info.key);
   }
-  return { stops: seen.length, invisible };
+  return { stops: seen.length, invisible, obscured };
 }
 
 /**
@@ -218,11 +230,21 @@ export async function unlabeledFields(page) {
  */
 export async function overlappingElements(page) {
   return page.evaluate(() => {
+    // Von oben messen: Nach dem Scrollen liegt die feste Kopfzeile sonst gewollt über dem Inhalt
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    /** Nur für Screenreader (abgeschnitten wie .visually-hidden): nicht sichtbar, also keine Überlappung */
+    const clippedAway = (/** @type {Element} */ el) => {
+      for (let node = /** @type {Element | null} */ (el); node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.position === 'absolute' && style.clip !== 'auto') return true;
+      }
+      return false;
+    };
     const items = [...document.querySelectorAll('a, button, input, h1, .brand-name, .chip, .account-email')]
       .filter((el) => {
         const style = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
-        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 1 && rect.height > 1;
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 1 && rect.height > 1 && !clippedAway(el);
       });
     /** @type {string[]} */
     const found = [];

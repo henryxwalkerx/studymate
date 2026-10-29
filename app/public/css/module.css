@@ -1,0 +1,161 @@
+/* =========================================================
+   StudyMate – Modul-Dashboard und «My modules»
+   ========================================================= */
+
+.module-page {
+  max-width: 900px;
+}
+
+.module-title {
+  font-size: clamp(1.75rem, 5vw, 2.6rem);
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 4px;
+  color: var(--primary-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.module-meta {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.module-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 24px;
+}
+
+.panel {
+  margin-top: 24px;
+  padding: 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.panel-title {
+  margin-bottom: 12px;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.objective-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.objective {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+
+.objective-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exam-input {
+  max-width: 100%;
+}
+
+.exam-status:not(:empty) {
+  margin-top: 8px;
+}
+
+.source-note {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.source-link {
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+.my-modules {
+  max-width: 760px;
+  margin: 40px auto 0;
+}
+
+.my-module-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.my-module {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.my-module:hover {
+  background: var(--surface-hover);
+}
+
+.my-module-title {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.my-module-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+@media (min-width: 480px) {
+  .exam-row {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .exam-input {
+    max-width: 220px;
+  }
+}
+
+@media (min-width: 720px) {
+  .panel {
+    padding: 24px;
+  }
+}

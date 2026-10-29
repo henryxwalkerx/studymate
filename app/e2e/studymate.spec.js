@@ -12,6 +12,11 @@ const PAGES = [
   { name: 'login', path: '/login', status: 200, heading: 'Sign in' },
   { name: 'login-confirm', path: '/login/confirm', status: 200, heading: 'Sign in to StudyMate' },
   { name: 'not-found', path: '/does-not-exist', status: 404, heading: 'Page not found.' },
+  // Modulseiten ohne Session; die Variante mit Datumsfeld prüft module.spec.js
+  { name: 'module', path: '/module/901', status: 200, heading: 'M901 - Testmodul Serverdienste einrichten' },
+  { name: 'module-not-prepared', path: '/module/902', status: 200, heading: 'M902 - Testmodul ohne Beschreibung' },
+  { name: 'module-not-in-pilot', path: '/module/903', status: 200, heading: 'M903 - Testmodul ausserhalb des Pilots' },
+  { name: 'module-unknown', path: '/module/999', status: 200, heading: 'M999' },
 ];
 
 for (const target of PAGES) {
@@ -36,6 +41,7 @@ for (const target of PAGES) {
       const tab = await tabThrough(page);
       expect(tab.stops, 'erreichbare Elemente').toBeGreaterThan(0);
       expect(tab.invisible, 'Fokus ohne sichtbaren Rahmen').toEqual([]);
+      expect(tab.obscured, 'Fokus unter der Kopfzeile').toEqual([]);
       expect(await unlabeledFields(page), 'Felder ohne Beschriftung').toEqual([]);
       expect(await overlappingElements(page), 'Überlappungen').toEqual([]);
       expect(errors, 'Konsolenfehler').toEqual([]);
@@ -49,7 +55,7 @@ test.describe('Modulsuche', () => {
   });
 
   test('leere Eingabe: Fehlermeldung, aria-invalid, Fokus im Feld', async ({ page }, testInfo) => {
-    await page.getByRole('button', { name: 'Generate' }).click();
+    await page.getByRole('button', { name: 'Look up' }).click();
     await expect(page.getByRole('alert')).toHaveText('Enter a module number, for example M123.');
     const input = page.getByRole('textbox', { name: 'Module number' });
     await expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -65,22 +71,22 @@ test.describe('Modulsuche', () => {
     });
   }
 
-  for (const [value, label] of [['m 123', 'M123'], ['123', 'M123'], [' 0117 ', 'M117']]) {
-    test(`gültig «${value}»: ehrlicher Hinweis, kein Seitenwechsel`, async ({ page }, testInfo) => {
+  for (const [value, id] of [['m 123', '123'], ['123', '123'], [' 0117 ', '117'], ['M901', '901']]) {
+    test(`gültig «${value}»: führt zur Modulseite M${id}, Fokus auf der Überschrift`, async ({ page }) => {
       await page.getByRole('textbox', { name: 'Module number' }).fill(value);
-      await page.getByRole('button', { name: 'Generate' }).click();
-      await expect(page.getByRole('status')).toHaveText(`${label} is a valid module number. Looking up modules isn't connected yet.`);
-      await expect(page.getByRole('alert')).toBeEmpty();
-      await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
-      if (value === 'm 123') {
-        await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-home-status.png`) });
-      }
+      await page.getByRole('button', { name: 'Look up' }).click();
+      await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/module/${id}`);
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).not.toHaveText(/Looking up/);
+      await expect(heading).toContainText(`M${id}`);
+      await expect(heading).toBeFocused();
+      await expect(page).toHaveTitle(`M${id} · StudyMate`);
     });
   }
 
   test('Tippen löscht eine alte Meldung', async ({ page }) => {
     const input = page.getByRole('textbox', { name: 'Module number' });
-    await page.getByRole('button', { name: 'Generate' }).click();
+    await page.getByRole('button', { name: 'Look up' }).click();
     await input.fill('M1');
     await expect(page.getByRole('alert')).toBeEmpty();
     await expect(input).not.toHaveAttribute('aria-invalid', 'true');

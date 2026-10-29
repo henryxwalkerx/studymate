@@ -1,7 +1,7 @@
 // Einstellungen von StudyMate aus der Umgebung. StudyMate lauscht nur an der Loopback-Adresse
 // und nie auf den Ports 3000–3010, die Lernfluss für sich braucht.
 import path from 'node:path';
-import { APP_DIR } from './protect-lernfluss.js';
+import { APP_DIR, LERNFLUSS_DIR } from './protect-lernfluss.js';
 
 export const DEFAULT_PORT = 4100;
 export const DEFAULT_HOST = '127.0.0.1';
@@ -17,6 +17,7 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {string} secretFile Ablage des Entwicklungs-Secrets
  * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
  * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
+ * @property {string} catalogFile lokaler Modulkatalog (bleibt bis zur Zustimmung in ../local/)
  */
 
 /**
@@ -45,5 +46,6 @@ export function readConfig(env) {
     secretFile: path.join(APP_DIR, 'var', 'auth-secret'),
     authSecret: env.BETTER_AUTH_SECRET,
     devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,
+    catalogFile: path.resolve(env.STUDYMATE_CATALOG ?? path.join(LERNFLUSS_DIR, 'local', 'mbk', 'katalog-inf-2021.json')),
   };
 }

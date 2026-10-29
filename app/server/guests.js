@@ -3,10 +3,10 @@
 
 /**
  * Tabellen mit einer Spalte user_id, deren Zeilen beim Login vom Gast zum Konto wandern.
- * Sie kommen mit dem Üben dazu (Schritt 5); bis dahin gibt es nichts zu übernehmen.
+ * Mit dem Üben kommen weitere dazu.
  * @type {string[]}
  */
-export const GUEST_DATA_TABLES = [];
+export const GUEST_DATA_TABLES = ['user_module'];
 
 export const GUEST_RETENTION_DAYS = 30;
 

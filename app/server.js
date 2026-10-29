@@ -9,14 +9,15 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fromNodeHeaders } from 'better-auth/node';
 import { matchRoute } from './shared/routes.js';
+import { handleApi } from './server/api.js';
 import { CLIENT_IP_HEADER, createAuth } from './server/auth.js';
 import { readConfig } from './server/config.js';
 import { migrate, openDatabase } from './server/db.js';
 import { cleanupGuests, moveGuestData } from './server/guests.js';
 import { createDevMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
+import { loadCatalog } from './server/modules/catalog.js';
 import { loadAuthSecret } from './server/secret.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -73,21 +74,6 @@ export const SECURITY_HEADERS = {
 function sendText(res, status, text) {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(text);
-}
-
-/**
- * @param {http.ServerResponse} res
- * @param {number} status
- * @param {unknown} data
- */
-function sendJson(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    'Content-Type': MIME['.json'],
-    'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-store',
-  });
-  res.end(body);
 }
 
 /**
@@ -148,18 +134,6 @@ function sendFile(req, res, file) {
 }
 
 /**
- * Schutz eigener API-Routen gegen fremde Websites (CSRF): Bei allem ausser GET/HEAD muss
- * ein Origin-Header mitkommen und zur App gehören. Anders als in Lernfluss ist er Pflicht.
- * @param {http.IncomingMessage} req
- * @param {string[]} trustedOrigins
- */
-export function isSameOriginWrite(req, trustedOrigins) {
-  if (req.method === 'GET' || req.method === 'HEAD') return true;
-  const origin = req.headers.origin;
-  return typeof origin === 'string' && trustedOrigins.includes(origin);
-}
-
-/**
  * @typedef {object} AppContext
  * @property {Awaited<ReturnType<typeof createAuth>>['auth']} auth
  * @property {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>} authHandler
@@ -167,31 +141,9 @@ export function isSameOriginWrite(req, trustedOrigins) {
  * @property {string[]} trustedOrigins
  * @property {string} canonicalHost z. B. 127.0.0.1:4100
  * @property {string} origin z. B. http://127.0.0.1:4100
+ * @property {import('node:sqlite').DatabaseSync} db
+ * @property {import('./server/modules/catalog.js').Catalog} catalog
  */
-
-/**
- * Eigene API unter /api/ (ausser /api/auth/).
- * @param {AppContext} app
- * @param {http.IncomingMessage} req
- * @param {http.ServerResponse} res
- * @param {URL} url
- */
-async function handleApi(app, req, res, url) {
-  if (!isSameOriginWrite(req, app.trustedOrigins)) return sendJson(res, 403, { error: 'forbidden_origin' });
-
-  if (url.pathname === '/api/session') {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('Allow', 'GET, HEAD');
-      return sendJson(res, 405, { error: 'method_not_allowed' });
-    }
-    const session = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    // Das Feld isAnonymous ergänzt das Plugin anonymous; die Typen von Better Auth kennen es hier nicht
-    const isGuest = Boolean(session && /** @type {{ isAnonymous?: boolean | null }} */ (session.user).isAnonymous);
-    const user = session ? { isGuest, email: isGuest ? null : session.user.email } : null;
-    return sendJson(res, 200, { user, mailDelivery: app.mailer.delivery });
-  }
-  return sendJson(res, 404, { error: 'not_found' });
-}
 
 /**
  * @param {AppContext} app
@@ -298,7 +250,9 @@ export async function startServer(config, overrides = {}) {
     db, origin, trustedOrigins, secret, mailer,
     onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
   });
-  handler = createRequestHandler({ auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}` });
+  handler = createRequestHandler({
+    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog: loadCatalog(config.catalogFile),
+  });
 
   cleanupGuests(db);
   const cleanupTimer = setInterval(() => cleanupGuests(db), GUEST_CLEANUP_INTERVAL_MS);

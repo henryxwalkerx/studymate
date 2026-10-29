@@ -23,10 +23,15 @@ test('moduleLabel und modulePath', () => {
   assert.equal(modulePath('123', 'practice'), '/module/123/practice');
 });
 
-test('matchRoute kennt Startseite und Anmeldung, sonst nichts', () => {
+test('matchRoute kennt Startseite, Anmeldung und Modulseiten, sonst nichts', () => {
   assert.deepEqual(matchRoute('/'), { name: 'home', params: {} });
   assert.deepEqual(matchRoute('/login'), { name: 'login', params: {} });
+  assert.deepEqual(matchRoute('/login/confirm'), { name: 'loginConfirm', params: {} });
+  assert.deepEqual(matchRoute('/module/123'), { name: 'module', params: { id: '123' } });
   assert.equal(matchRoute('/login/'), null);
-  assert.equal(matchRoute('/module/123'), null);
   assert.equal(matchRoute(''), null);
+  // Nur die kanonische Nummer: keine Präfixe, keine führenden Nullen, genau drei Ziffern
+  for (const path of ['/module/M123', '/module/0123', '/module/023', '/module/12', '/module/1234', '/module/123/', '/module/']) {
+    assert.equal(matchRoute(path), null, path);
+  }
 });

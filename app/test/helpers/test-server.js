@@ -5,7 +5,9 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { readConfig } from '../../server/config.js';
+import { saveModule } from '../../server/modules/store.js';
 import { startServer } from '../../server.js';
+import { MODULE_901 } from '../fixtures/module-901.js';
 
 export const TEST_SECRET = 'test-secret-only-for-automated-tests-0123456789';
 
@@ -19,12 +21,15 @@ export async function startTestServer() {
     STUDYMATE_PORT: '0',
     STUDYMATE_DB: path.join(dir, 'test.db'),
     BETTER_AUTH_SECRET: TEST_SECRET,
+    STUDYMATE_CATALOG: path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'),
   });
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
   const app = await startServer(config, {
     mailer: { delivery: 'terminal', sendSignInLink: async (message) => void sent.push(message) },
   });
+  // Synthetisches Modul 901 als «vorbereitet» anlegen (902 bleibt ohne Beschreibung)
+  saveModule(app.db, MODULE_901, { sourceFile: 'module-901.js', sourceSha256: 'test' });
   const address = app.server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
   return {

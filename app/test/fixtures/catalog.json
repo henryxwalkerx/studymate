@@ -1,0 +1,8 @@
+{
+  "description": "Synthetischer Testkatalog. Die Nummern 901–903 gibt es im Modulbaukasten nicht; keine echten Inhalte.",
+  "modules": [
+    { "number": "901", "version": 2, "title": "Testmodul Serverdienste einrichten", "pilot": true },
+    { "number": "902", "version": 1, "title": "Testmodul ohne Beschreibung", "pilot": true },
+    { "number": "903", "version": 1, "title": "Testmodul ausserhalb des Pilots", "pilot": false }
+  ]
+}
