@@ -68,6 +68,16 @@
   font-weight: 700;
 }
 
+/* Problem: Text sagt es in Worten, die Farbe ist nur ein zusätzliches Signal */
+.status-box-problem {
+  background: var(--danger-soft);
+  color: var(--text-strong);
+}
+
+.status-box .text-link {
+  margin-top: 4px;
+}
+
 .break-anywhere {
   overflow-wrap: anywhere;
 }

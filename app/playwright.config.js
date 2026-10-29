@@ -42,7 +42,7 @@ export default defineConfig({
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     },
     {
-      command: 'node server.js',
+      command: 'node tools/serve-studymate-test.js',
       url: `${STUDYMATE_TEST_URL}/`,
       env: { STUDYMATE_PORT: '4791' },
       reuseExistingServer: false,

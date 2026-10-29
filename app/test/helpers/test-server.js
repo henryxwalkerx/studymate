@@ -1,0 +1,93 @@
+// Startet StudyMate für API-Tests: freier Port, eigene Temp-Datenbank, Test-Secret und ein
+// Mailer, der die Links nur sammelt. Echte Daten werden nie berührt.
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { readConfig } from '../../server/config.js';
+import { startServer } from '../../server.js';
+
+export const TEST_SECRET = 'test-secret-only-for-automated-tests-0123456789';
+
+/**
+ * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
+ *   app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
+ */
+export async function startTestServer() {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-test-'));
+  const config = readConfig({
+    STUDYMATE_PORT: '0',
+    STUDYMATE_DB: path.join(dir, 'test.db'),
+    BETTER_AUTH_SECRET: TEST_SECRET,
+  });
+  /** @type {Array<{ email: string, url: string }>} */
+  const sent = [];
+  const app = await startServer(config, {
+    mailer: { delivery: 'terminal', sendSignInLink: async (message) => void sent.push(message) },
+  });
+  const address = app.server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  return {
+    port,
+    origin: app.origin,
+    dir,
+    sent,
+    app,
+    stop: () => new Promise((resolve) => {
+      app.server.closeAllConnections();
+      app.server.close(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        resolve(undefined);
+      });
+    }),
+  };
+}
+
+/**
+ * HTTP-Anfrage mit rohem Pfad und frei wählbaren Headern; Cookies werden mitgegeben.
+ * @param {number} port
+ * @param {string} method
+ * @param {string} rawPath
+ * @param {{ headers?: Record<string, string>, body?: string | Buffer }} [options]
+ * @returns {Promise<{ status: number, headers: http.IncomingHttpHeaders, text: string, json: any }>}
+ */
+export function request(port, method, rawPath, { headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: rawPath, headers }, (res) => {
+      /** @type {Buffer[]} */
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          // keine JSON-Antwort
+        }
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+/**
+ * Liest die Cookies einer Antwort als Cookie-Header für die nächste Anfrage.
+ * @param {http.IncomingHttpHeaders} headers
+ * @param {string} [previous]
+ */
+export function cookiesFrom(headers, previous = '') {
+  /** @type {Map<string, string>} */
+  const jar = new Map(previous.split('; ').filter(Boolean).map((pair) => /** @type {[string, string]} */ (pair.split(/=(.*)/s).slice(0, 2))));
+  for (const cookie of headers['set-cookie'] ?? []) {
+    const [pair, ...attributes] = cookie.split(';');
+    const [name, value] = pair.split(/=(.*)/s);
+    const expired = attributes.some((a) => /^\s*max-age=0\s*$/i.test(a));
+    if (expired || value === '') jar.delete(name.trim());
+    else jar.set(name.trim(), value);
+  }
+  return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+}

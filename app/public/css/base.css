@@ -144,6 +144,27 @@ h1[tabindex="-1"]:focus {
   padding: 0 14px;
 }
 
+/* Konto-Bereich: Adresse und «Guest» erst ab genug Breite sichtbar, für Screenreader immer */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-email,
+.account-guest {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.account .btn-secondary {
+  padding: 0 14px;
+}
+
 .topbar-signin[aria-current="page"] {
   border-color: var(--primary);
   color: var(--primary-text);
@@ -321,6 +342,30 @@ h1[tabindex="-1"]:focus {
     height: auto;
     overflow: visible;
     clip: auto;
+  }
+}
+
+@media (min-width: 560px) {
+  .account-guest {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+  }
+}
+
+@media (min-width: 900px) {
+  .account-email {
+    position: static;
+    width: auto;
+    height: auto;
+    max-width: 260px;
+    overflow: hidden;
+    clip: auto;
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-overflow: ellipsis;
   }
 }
 

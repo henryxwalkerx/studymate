@@ -1,39 +1,25 @@
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { after, before, test } from 'node:test';
-import { DEFAULT_PORT, readConfig, startServer } from '../server.js';
+import { DEFAULT_PORT, readConfig } from '../server/config.js';
+import { request as rawRequest, startTestServer } from './helpers/test-server.js';
 
-/** @type {http.Server} */
+/** @type {Awaited<ReturnType<typeof startTestServer>>} */
 let server;
 let port = 0;
 
 before(async () => {
-  server = await startServer({ port: 0, host: '127.0.0.1' });
-  const address = server.address();
-  port = typeof address === 'object' && address ? address.port : 0;
+  server = await startTestServer();
+  port = server.port;
 });
 
-after(() => new Promise((resolve) => server.close(() => resolve(undefined))));
+after(() => server.stop());
 
 /**
- * Anfrage mit rohem Pfad und frei wählbaren Headern.
  * @param {string} method
  * @param {string} rawPath
  * @param {Record<string, string>} [headers]
- * @returns {Promise<{ status: number, headers: http.IncomingHttpHeaders, text: string }>}
  */
-function request(method, rawPath, headers = {}) {
-  return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: rawPath, headers }, (res) => {
-      /** @type {Buffer[]} */
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
-    });
-    req.on('error', reject);
-    req.end();
-  });
-}
+const request = (method, rawPath, headers = {}) => rawRequest(port, method, rawPath, { headers });
 
 test('GET / liefert die App mit strengen Sicherheits-Headern', async () => {
   const res = await request('GET', '/');
@@ -107,14 +93,18 @@ test('Fremder Host-Header (DNS-Rebinding) ergibt 403', async () => {
   assert.equal((await request('GET', '/', { Host: `localhost:${port}` })).status, 200);
 });
 
-test('Andere Methoden als GET und HEAD ergeben 405', async () => {
+test('Andere Methoden als GET und HEAD ergeben 405 (Seiten)', async () => {
   const res = await request('POST', '/');
   assert.equal(res.status, 405);
   assert.equal(res.headers.allow, 'GET, HEAD');
 });
 
 test('readConfig: Standardport, keine Lernfluss-Ports, nur Loopback', () => {
-  assert.deepEqual(readConfig({}), { port: DEFAULT_PORT, host: '127.0.0.1' });
+  const defaults = readConfig({});
+  assert.equal(defaults.port, DEFAULT_PORT);
+  assert.equal(defaults.host, '127.0.0.1');
+  assert.equal(defaults.mode, 'development');
+  assert.equal(readConfig({ STUDYMATE_MODE: 'production' }).mode, 'production');
   assert.equal(readConfig({ STUDYMATE_PORT: '0' }).port, 0);
   for (const bad of ['3000', '3005', '3010', 'abc', '70000', '-1', '1.5']) {
     assert.throws(() => readConfig({ STUDYMATE_PORT: bad }), Error, bad);

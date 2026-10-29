@@ -3,6 +3,7 @@
 // die neue Seite ansagen. Der Server kennt dieselben Routen (shared/routes.js).
 import { matchRoute } from '../../shared/routes.js';
 import * as home from './views/home.js';
+import * as loginConfirm from './views/login-confirm.js';
 import * as login from './views/login.js';
 import * as notFound from './views/not-found.js';
 
@@ -14,7 +15,7 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home, login };
+const VIEWS = { home, login, loginConfirm };
 
 /** Markiert Links der Kopfzeile, die auf die aktuelle Seite zeigen (aria-current). */
 function markCurrentLinks() {

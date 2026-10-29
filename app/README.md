@@ -22,6 +22,12 @@ Lernfluss im Ordner darüber bleibt unverändert und läuft wie gewohnt über `s
 
 Bilder der Browser-Prüfung landen in `test-results/screens/`.
 
+## Anmelden in der Entwicklung
+
+StudyMate verschickt im Entwicklungsmodus keine Mails. Nach «Send sign-in link» erscheint der Anmeldelink im Terminal, in dem StudyMate läuft (bei `studymate.command` im Terminalfenster). Den Link im selben Browser öffnen und auf «Sign in» klicken; er gilt 10 Minuten und nur einmal.
+
+Datenbank (`var/studymate.db`) und das Entwicklungs-Secret (`var/auth-secret`) legt StudyMate beim ersten Start selbst an; beide sind nicht im Repository.
+
 ## Regeln
 
 - Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner, und nur, wenn der Lernfluss-Code byte-gleich zum Tag `lernfluss-1.0` ist.

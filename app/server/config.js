@@ -1,0 +1,49 @@
+// Einstellungen von StudyMate aus der Umgebung. StudyMate lauscht nur an der Loopback-Adresse
+// und nie auf den Ports 3000–3010, die Lernfluss für sich braucht.
+import path from 'node:path';
+import { APP_DIR } from './protect-lernfluss.js';
+
+export const DEFAULT_PORT = 4100;
+export const DEFAULT_HOST = '127.0.0.1';
+const LERNFLUSS_PORTS = { first: 3000, last: 3010 };
+const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
+
+/**
+ * @typedef {object} Config
+ * @property {number} port 0 = freier Port (nur für Tests)
+ * @property {string} host
+ * @property {'development' | 'production'} mode
+ * @property {string} dbFile
+ * @property {string} secretFile Ablage des Entwicklungs-Secrets
+ * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
+ * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
+ */
+
+/**
+ * Liest die Einstellungen und prüft sie.
+ * @param {Record<string, string | undefined>} env
+ * @returns {Config}
+ */
+export function readConfig(env) {
+  const port = env.STUDYMATE_PORT === undefined ? DEFAULT_PORT : Number(env.STUDYMATE_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`STUDYMATE_PORT ist kein gültiger Port: ${env.STUDYMATE_PORT}`);
+  }
+  if (port >= LERNFLUSS_PORTS.first && port <= LERNFLUSS_PORTS.last) {
+    throw new Error(`Port ${port} gehört Lernfluss (${LERNFLUSS_PORTS.first}–${LERNFLUSS_PORTS.last}). Bitte einen anderen wählen.`);
+  }
+  const host = env.STUDYMATE_HOST ?? DEFAULT_HOST;
+  if (!LOOPBACK_HOSTS.includes(host)) {
+    throw new Error(`StudyMate lauscht vorerst nur lokal (${LOOPBACK_HOSTS.join(', ')}), nicht an ${host}.`);
+  }
+  const mode = env.STUDYMATE_MODE === 'production' ? 'production' : 'development';
+  return {
+    port,
+    host,
+    mode,
+    dbFile: path.resolve(env.STUDYMATE_DB ?? path.join(APP_DIR, 'var', 'studymate.db')),
+    secretFile: path.join(APP_DIR, 'var', 'auth-secret'),
+    authSecret: env.BETTER_AUTH_SECRET,
+    devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,
+  };
+}

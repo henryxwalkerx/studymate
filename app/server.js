@@ -1,4 +1,5 @@
-// StudyMate-Server: liefert die App aus public/ und den gemeinsamen Code aus shared/.
+// StudyMate-Server: liefert die App aus public/ und den gemeinsamen Code aus shared/,
+// dazu die Anmeldung (/api/auth/*, Better Auth) und die eigene API (/api/*).
 // Aufbau wie der Lernfluss-Server (node:http, ohne Framework), aber als eigener Prozess:
 // Lernfluss bleibt unverändert. StudyMate lauscht nur an der Loopback-Adresse und nie
 // auf den Ports 3000–3010, die Lernfluss für sich braucht.
@@ -8,17 +9,22 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fromNodeHeaders } from 'better-auth/node';
 import { matchRoute } from './shared/routes.js';
+import { CLIENT_IP_HEADER, createAuth } from './server/auth.js';
+import { readConfig } from './server/config.js';
+import { migrate, openDatabase } from './server/db.js';
+import { cleanupGuests, moveGuestData } from './server/guests.js';
+import { createDevMailer } from './server/mailer.js';
+import { MIGRATIONS } from './server/migrations.js';
+import { loadAuthSecret } from './server/secret.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
 const SHARED_DIR = path.join(APP_DIR, 'shared');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
+const GUEST_CLEANUP_INTERVAL_MS = 6 * 60 * 60_000;
 
-export const DEFAULT_PORT = 4100;
-export const DEFAULT_HOST = '127.0.0.1';
-const LERNFLUSS_PORTS = { first: 3000, last: 3010 };
-const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
 // Host-Header nur von der eigenen Maschine (Schutz gegen DNS-Rebinding, wie in Lernfluss)
 const LOCAL_HOST_HEADER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
@@ -60,26 +66,6 @@ export const SECURITY_HEADERS = {
 };
 
 /**
- * Liest Port und Adresse aus der Umgebung und prüft sie.
- * @param {Record<string, string | undefined>} env
- * @returns {{ port: number, host: string }}
- */
-export function readConfig(env) {
-  const port = env.STUDYMATE_PORT === undefined ? DEFAULT_PORT : Number(env.STUDYMATE_PORT);
-  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
-    throw new Error(`STUDYMATE_PORT ist kein gültiger Port: ${env.STUDYMATE_PORT}`);
-  }
-  if (port >= LERNFLUSS_PORTS.first && port <= LERNFLUSS_PORTS.last) {
-    throw new Error(`Port ${port} gehört Lernfluss (${LERNFLUSS_PORTS.first}–${LERNFLUSS_PORTS.last}). Bitte einen anderen wählen.`);
-  }
-  const host = env.STUDYMATE_HOST ?? DEFAULT_HOST;
-  if (!LOOPBACK_HOSTS.includes(host)) {
-    throw new Error(`StudyMate lauscht vorerst nur lokal (${LOOPBACK_HOSTS.join(', ')}), nicht an ${host}.`);
-  }
-  return { port, host };
-}
-
-/**
  * @param {http.ServerResponse} res
  * @param {number} status
  * @param {string} text
@@ -87,6 +73,21 @@ export function readConfig(env) {
 function sendText(res, status, text) {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(text);
+}
+
+/**
+ * @param {http.ServerResponse} res
+ * @param {number} status
+ * @param {unknown} data
+ */
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': MIME['.json'],
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
 }
 
 /**
@@ -143,63 +144,158 @@ function sendFile(req, res, file) {
 }
 
 /**
+ * Schutz eigener API-Routen gegen fremde Websites (CSRF): Bei allem ausser GET/HEAD muss
+ * ein Origin-Header mitkommen und zur App gehören. Anders als in Lernfluss ist er Pflicht.
  * @param {http.IncomingMessage} req
- * @param {http.ServerResponse} res
+ * @param {string[]} trustedOrigins
  */
-export function handleRequest(req, res) {
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
-  try {
-    if (!LOCAL_HOST_HEADER.test(req.headers.host ?? '')) return sendText(res, 403, 'Forbidden');
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('Allow', 'GET, HEAD');
-      return sendText(res, 405, 'Method Not Allowed');
-    }
-
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    let pathname;
-    try {
-      pathname = decodeURIComponent(url.pathname);
-    } catch {
-      return sendText(res, 400, 'Bad Request');
-    }
-    if (pathname.includes('\0') || pathname.includes('\\')) return sendText(res, 400, 'Bad Request');
-
-    if (matchRoute(pathname)) return sendApp(req, res, 200);
-
-    const file = resolveStatic(pathname);
-    if (file === 'forbidden') return sendText(res, 403, 'Forbidden');
-    if (file) return sendFile(req, res, file);
-
-    // Seitenpfade ohne Dateiendung: App mit echter 404, damit der Router «Page not found» zeigt
-    if (path.extname(pathname) === '') return sendApp(req, res, 404);
-    return sendText(res, 404, 'Not Found');
-  } catch (error) {
-    console.error('Fehler bei', req.method, req.url, error);
-    if (!res.headersSent) sendText(res, 500, 'Internal Server Error');
-    else res.destroy();
-  }
+export function isSameOriginWrite(req, trustedOrigins) {
+  if (req.method === 'GET' || req.method === 'HEAD') return true;
+  const origin = req.headers.origin;
+  return typeof origin === 'string' && trustedOrigins.includes(origin);
 }
 
 /**
- * Startet den Server.
- * @param {{ port: number, host: string }} config
- * @returns {Promise<http.Server>}
+ * @typedef {object} AppContext
+ * @property {Awaited<ReturnType<typeof createAuth>>['auth']} auth
+ * @property {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>} authHandler
+ * @property {import('./server/mailer.js').Mailer} mailer
+ * @property {string[]} trustedOrigins
  */
-export function startServer({ port, host }) {
-  const server = http.createServer(handleRequest);
+
+/**
+ * Eigene API unter /api/ (ausser /api/auth/).
+ * @param {AppContext} app
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ * @param {URL} url
+ */
+async function handleApi(app, req, res, url) {
+  if (!isSameOriginWrite(req, app.trustedOrigins)) return sendJson(res, 403, { error: 'forbidden_origin' });
+
+  if (url.pathname === '/api/session') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD');
+      return sendJson(res, 405, { error: 'method_not_allowed' });
+    }
+    const session = await app.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    // Das Feld isAnonymous ergänzt das Plugin anonymous; die Typen von Better Auth kennen es hier nicht
+    const isGuest = Boolean(session && /** @type {{ isAnonymous?: boolean | null }} */ (session.user).isAnonymous);
+    const user = session ? { isGuest, email: isGuest ? null : session.user.email } : null;
+    return sendJson(res, 200, { user, mailDelivery: app.mailer.delivery });
+  }
+  return sendJson(res, 404, { error: 'not_found' });
+}
+
+/**
+ * @param {AppContext} app
+ * @returns {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>}
+ */
+export function createRequestHandler(app) {
+  return async (req, res) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    try {
+      if (!LOCAL_HOST_HEADER.test(req.headers.host ?? '')) return sendText(res, 403, 'Forbidden');
+
+      // Better Auth liest die IP nur aus Headern: Wert des Clients verwerfen, eigenen aus der Verbindung setzen
+      delete req.headers[CLIENT_IP_HEADER];
+      req.headers[CLIENT_IP_HEADER] = req.socket.remoteAddress ?? '';
+
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      if (url.pathname.startsWith('/api/auth/')) return await app.authHandler(req, res);
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await handleApi(app, req, res, url);
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        return sendText(res, 405, 'Method Not Allowed');
+      }
+      let pathname;
+      try {
+        pathname = decodeURIComponent(url.pathname);
+      } catch {
+        return sendText(res, 400, 'Bad Request');
+      }
+      if (pathname.includes('\0') || pathname.includes('\\')) return sendText(res, 400, 'Bad Request');
+
+      if (matchRoute(pathname)) return sendApp(req, res, 200);
+
+      const file = resolveStatic(pathname);
+      if (file === 'forbidden') return sendText(res, 403, 'Forbidden');
+      if (file) return sendFile(req, res, file);
+
+      // Seitenpfade ohne Dateiendung: App mit echter 404, damit der Router «Page not found» zeigt
+      if (path.extname(pathname) === '') return sendApp(req, res, 404);
+      return sendText(res, 404, 'Not Found');
+    } catch (error) {
+      console.error('Fehler bei', req.method, req.url?.split('?')[0], error instanceof Error ? error.message : error);
+      if (!res.headersSent) sendText(res, 500, 'Internal Server Error');
+      else res.destroy();
+    }
+  };
+}
+
+/**
+ * @param {http.Server} server
+ * @param {number} port
+ * @param {string} host
+ */
+function listen(server, port, host) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, host, () => resolve(server));
+    server.listen(port, host, () => resolve(undefined));
   });
+}
+
+/**
+ * Startet StudyMate: Datenbank, Anmeldung, HTTP-Server.
+ * @param {import('./server/config.js').Config} config
+ * @param {{ mailer?: import('./server/mailer.js').Mailer }} [overrides] für Tests
+ */
+export async function startServer(config, overrides = {}) {
+  const mailer = overrides.mailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
+  if (!mailer) throw new Error('Im Betrieb fehlt der Mailversand; er kommt mit dem Schritt «Betrieb im Netz».');
+  const secret = loadAuthSecret(config);
+  const db = openDatabase(config.dbFile);
+  migrate(db, MIGRATIONS);
+
+  /** @type {((req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>) | null} */
+  let handler = null;
+  const server = http.createServer((req, res) => {
+    if (handler) return void handler(req, res);
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '1' });
+    res.end('StudyMate startet gerade.');
+  });
+  await listen(server, config.port, config.host);
+
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : config.port;
+  const host = config.host === '::1' ? '[::1]' : '127.0.0.1';
+  const origin = `http://${host}:${port}`;
+  const trustedOrigins = [origin, `http://localhost:${port}`];
+
+  const { auth, handler: authHandler } = await createAuth({
+    db, origin, trustedOrigins, secret, mailer,
+    onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
+  });
+  handler = createRequestHandler({ auth, authHandler, mailer, trustedOrigins });
+
+  cleanupGuests(db);
+  const cleanupTimer = setInterval(() => cleanupGuests(db), GUEST_CLEANUP_INTERVAL_MS);
+  cleanupTimer.unref();
+  server.on('close', () => {
+    clearInterval(cleanupTimer);
+    db.close();
+  });
+  return { server, origin, db, auth };
 }
 
 async function main() {
   const config = readConfig(process.env);
-  const server = await startServer(config);
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : config.port;
-  const shownHost = config.host.includes(':') ? `[${config.host}]` : config.host;
-  console.log(`StudyMate läuft unter http://${shownHost}:${port}`);
+  const { server, origin } = await startServer(config);
+  console.log(`StudyMate läuft unter ${origin}`);
+  if (config.mode === 'development') {
+    console.log('  Entwicklungsmodus: Anmeldelinks erscheinen hier im Terminal, es werden keine Mails verschickt.');
+  }
   const stop = () => server.close(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

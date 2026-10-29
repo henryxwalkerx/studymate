@@ -1,6 +1,7 @@
 // Browser-Prüfung für StudyMate: jede Seite bei 375 px (Handy) und 1440 px, hell und dunkel.
 import { expect, test } from '@playwright/test';
 import { STUDYMATE_TEST_URL } from '../playwright.config.js';
+import { lastSignInLink } from './outbox.js';
 import {
   axeViolations, collectPageErrors, screenshotPath, settle, smallTapTargets, tabThrough, widthsFor, widthsWithOverflow,
 } from './layout-checks.js';
@@ -8,6 +9,7 @@ import {
 const PAGES = [
   { name: 'home', path: '/', status: 200, heading: 'Learn smarter for your IT modules.' },
   { name: 'login', path: '/login', status: 200, heading: 'Sign in' },
+  { name: 'login-confirm', path: '/login/confirm', status: 200, heading: 'Sign in to StudyMate' },
   { name: 'not-found', path: '/does-not-exist', status: 404, heading: 'Page not found.' },
 ];
 
@@ -105,18 +107,15 @@ test.describe('Anmeldung', () => {
     });
   }
 
-  test('gültige Adresse: ehrlicher Hinweis, dass kein Link verschickt wurde', async ({ page }, testInfo) => {
-    let requests = 0;
-    page.on('request', (req) => {
-      if (req.resourceType() === 'fetch' || req.resourceType() === 'xhr') requests++;
-    });
-    await page.getByRole('textbox', { name: 'School email' }).fill('  Max.Muster@STU.GBCHUR.CH ');
+  test('gültige Adresse: Link wird erzeugt, die Seite sagt ehrlich, dass keine Mail verschickt wurde', async ({ page }, testInfo) => {
+    const email = `status.${testInfo.project.name}@stu.gbchur.ch`;
+    await page.getByRole('textbox', { name: 'School email' }).fill(`  ${email.toUpperCase()} `);
     await page.keyboard.press('Enter');
     const status = page.getByRole('status');
-    await expect(status).toContainText('No link sent yet');
-    await expect(status).toContainText("max.muster@stu.gbchur.ch is a valid school address. Email sign-in isn't connected yet.");
+    await expect(status).toContainText('Sign-in link created – no email was sent');
+    await expect(status).toContainText(`The link for ${email} is in the terminal`);
     await expect(page.getByRole('alert')).toBeEmpty();
-    expect(requests, 'keine Netzwerkanfrage').toBe(0);
+    expect(lastSignInLink(email), 'Link in der Outbox').toMatch(/\/login\/confirm#token=/);
     await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-login-status.png`) });
   });
 
