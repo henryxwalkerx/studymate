@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node tools/run-tests.js",
     "e2e": "playwright test",
     "check:lernfluss": "node tools/check-lernfluss.js",
     "check": "npm run typecheck && npm run lint && npm test && npm run check:lernfluss && npm run e2e"

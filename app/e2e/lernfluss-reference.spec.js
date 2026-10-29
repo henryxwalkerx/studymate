@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { LERNFLUSS_TEST_URL } from '../playwright.config.js';
 import { NET_SET_ID } from '../tools/lernfluss-testdata.js';
-import { collectPageErrors, settle, smallTapTargets, widthsWithOverflow } from './layout-checks.js';
+import { collectPageErrors, screenshotPath, settle, smallTapTargets, widthsFor, widthsWithOverflow } from './layout-checks.js';
 
 const VIEWS = [
   { name: 'home', hash: '#/', ready: 'Netzwerk-Grundlagen (Test)' },
@@ -21,11 +21,11 @@ for (const view of VIEWS) {
     await settle(page);
 
     await page.screenshot({
-      path: `test-results/screens/lernfluss/${testInfo.project.name}-${view.name}.png`,
+      path: screenshotPath('lernfluss', `${testInfo.project.name}-${view.name}.png`),
       fullPage: true,
     });
 
-    expect(await widthsWithOverflow(page), 'Breiten mit horizontaler Scrollleiste').toEqual([]);
+    expect(await widthsWithOverflow(page, widthsFor(testInfo.project.name)), 'Breiten mit horizontaler Scrollleiste').toEqual([]);
 
     const small = await smallTapTargets(page);
     await testInfo.attach('tippziele-unter-44px.json', {

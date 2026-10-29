@@ -1,6 +1,9 @@
 // Gemeinsame Prüfungen für die Browser-Tests: Scrollleiste, Tippziele, Konsolenfehler,
 // Zugänglichkeit (axe) und sichtbarer Fokus.
+import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
+
+export const SCREENS_DIR = path.resolve(import.meta.dirname, '..', 'test-results', 'screens');
 
 /** axe-Regeln, die zusätzlich zu «serious» und «critical» als Fehler gelten (CONVENTIONS.md). */
 const STRICT_AXE_RULES = ['heading-order', 'region', 'page-has-heading-one', 'landmark-one-main'];
@@ -50,8 +53,32 @@ export async function tabThrough(page, maxStops = 30) {
   return { stops: seen.length, invisible };
 }
 
-/** Breiten, bei denen es keine horizontale Scrollleiste geben darf. */
-export const WIDTHS = [320, 375, 768, 1024, 1440, 1920];
+/**
+ * @param {number} from
+ * @param {number} to
+ */
+const everyTenPx = (from, to) => Array.from({ length: (to - from) / 10 + 1 }, (_, i) => from + i * 10);
+/** Ränder der Breakpoints (±1 px), dort entstehen Überläufe am ehesten */
+const BREAKPOINT_EDGES = [419, 420, 421, 479, 480, 481, 719, 720, 721];
+
+/**
+ * Breiten ohne horizontale Scrollleiste, lückenlos in 10-px-Schritten:
+ * Handy-Projekt 320–800 px (mit Touch-Emulation), Desktop-Projekt 720–1920 px.
+ * @param {string} projectName
+ */
+export function widthsFor(projectName) {
+  const sweep = projectName === 'phone' ? everyTenPx(320, 800) : everyTenPx(720, 1920);
+  const [min, max] = [sweep[0], sweep[sweep.length - 1]];
+  return [...new Set([...sweep, ...BREAKPOINT_EDGES.filter((w) => w >= min && w <= max)])].sort((a, b) => a - b);
+}
+
+/**
+ * Ablage für Bilder der Browser-Prüfung, unabhängig vom Arbeitsordner.
+ * @param {...string} parts
+ */
+export function screenshotPath(...parts) {
+  return path.join(SCREENS_DIR, ...parts);
+}
 
 /**
  * Wartet, bis alle endlichen Animationen und Übergänge fertig sind, damit Bilder den
@@ -88,20 +115,36 @@ export function collectPageErrors(page) {
 }
 
 /**
- * Prüft für jede Breite, ob die Seite seitlich überläuft. Stellt die Breite danach zurück.
+ * Prüft für jede Breite, ob die Seite oder ein einzelnes Element seitlich scrollt.
+ * Gewollte Scrollbereiche tragen data-scroll-x. Stellt die Breite danach zurück.
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<number[]>} Breiten mit horizontaler Scrollleiste
+ * @param {number[]} widths
+ * @returns {Promise<string[]>} Breiten mit Überlauf und die betroffenen Elemente
  */
-export async function widthsWithOverflow(page) {
+export async function widthsWithOverflow(page, widths) {
   const original = page.viewportSize() ?? { width: 1440, height: 900 };
-  /** @type {number[]} */
+  /** @type {string[]} */
   const overflowing = [];
-  for (const width of WIDTHS) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: original.height });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    if (overflow) overflowing.push(width);
+    // Ein Frame abwarten, damit auch Code auf «resize» gelaufen ist
+    const offenders = await page.evaluate(() => new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        /** @type {string[]} */
+        const found = [];
+        const root = document.scrollingElement ?? document.documentElement;
+        if (root.scrollWidth > root.clientWidth) found.push('Seite');
+        for (const el of document.querySelectorAll('body, body *')) {
+          if (el.closest('[data-scroll-x]')) continue;
+          const { overflowX } = getComputedStyle(el);
+          if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth) {
+            found.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}`);
+          }
+        }
+        resolve(found);
+      });
+    }));
+    if (Array.isArray(offenders) && offenders.length > 0) overflowing.push(`${width} px: ${offenders.join(', ')}`);
   }
   await page.setViewportSize(original);
   return overflowing;

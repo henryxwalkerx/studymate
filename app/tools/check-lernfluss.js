@@ -1,62 +1,30 @@
 // Wächter für Lernfluss, läuft bei jeder Prüfung von StudyMate:
-// 1. Der eingefrorene Lernfluss-Code muss byte-gleich zum Stand lernfluss-1.0 sein.
+// 1. Der eingefrorene Lernfluss-Code muss byte-gleich zum Tag lernfluss-1.0 sein
+//    (Prüfsummen und Ausführbar-Bit). Weicht er ab, startet der Wächter Lernfluss gar nicht.
 // 2. Von den echten Lerndaten werden nur Grösse und Änderungsdatum gemeldet (fs.stat);
 //    die Datei wird nie geöffnet. Änderungen durch das Lernen sind normal.
-// 3. Die Lernfluss-API wird mit synthetischen Daten auf einem freien Port geprüft.
-//    Die Sollwerte entsprechen dem Verhalten von lernfluss-1.0 (Phase 1, 38 Fälle).
+// 3. Die Lernfluss-API wird mit synthetischen Daten auf einem freien Port geprüft,
+//    inklusive Neustart auf derselben Datei (gehen Daten verloren?).
 //
-// Aufruf: node tools/check-lernfluss.js [--write-manifest]
-import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+// Aufruf: node tools/check-lernfluss.js            (prüfen)
+//         node tools/check-lernfluss.js --write-manifest   (nur aus dem Tag lernfluss-1.0)
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { APP_DIR, LERNFLUSS_DIR, REAL_DATA_FILE, assertOutsideRealData } from './lernfluss-paths.js';
-import { makeLernflussTestData } from './lernfluss-testdata.js';
+import { REAL_DATA_FILE } from './lernfluss-paths.js';
+import { compareWithManifest, readCurrentCode, writeManifestFromTag } from './lernfluss-manifest.js';
+import { spawnLernfluss, startLernflussWithTestData, waitForDataFile } from './lernfluss-test-server.js';
 
-const MANIFEST_FILE = path.join(APP_DIR, 'tools', 'lernfluss-manifest.json');
-const TOP_LEVEL_FILES = ['server.js', 'package.json', 'README.md', 'start.command'];
+/** Laufende Testserver und Temp-Ordner, damit ein Abbruch (Ctrl+C) aufräumen kann */
+const running = { children: new Set(), dirs: new Set() };
 
-/** @returns {string[]} relative Pfade aller Lernfluss-Codedateien, sortiert */
-export function listLernflussCodeFiles() {
-  const publicDir = path.join(LERNFLUSS_DIR, 'public');
-  const publicFiles = fs
-    .readdirSync(publicDir, { recursive: true, encoding: 'utf8' })
-    .filter((rel) => !rel.split(path.sep).includes('.DS_Store'))
-    .filter((rel) => fs.statSync(path.join(publicDir, rel)).isFile())
-    .map((rel) => path.posix.join('public', rel.split(path.sep).join('/')));
-  return [...TOP_LEVEL_FILES, ...publicFiles].sort();
-}
-
-/** @param {string} rel */
-function hashFile(rel) {
-  return createHash('sha256').update(fs.readFileSync(path.join(LERNFLUSS_DIR, rel))).digest('hex');
-}
-
-/** @returns {Record<string, string>} */
-function currentHashes() {
-  return Object.fromEntries(listLernflussCodeFiles().map((rel) => [rel, hashFile(rel)]));
-}
-
-/**
- * Vergleicht den Lernfluss-Code mit dem Manifest.
- * @returns {string[]} Abweichungen (leer = unverändert)
- */
-function compareWithManifest() {
-  /** @type {{ files: Record<string, string> }} */
-  const manifest = JSON.parse(fs.readFileSync(MANIFEST_FILE, 'utf8'));
-  const now = currentHashes();
-  const problems = [];
-  for (const [rel, hash] of Object.entries(manifest.files)) {
-    if (!(rel in now)) problems.push(`fehlt: ${rel}`);
-    else if (now[rel] !== hash) problems.push(`geändert: ${rel}`);
-  }
-  for (const rel of Object.keys(now)) {
-    if (!(rel in manifest.files)) problems.push(`neu: ${rel}`);
-  }
-  return problems;
+for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])) {
+  process.on(signal, () => {
+    for (const child of running.children) /** @type {import('node:child_process').ChildProcess} */ (child).kill('SIGTERM');
+    for (const dir of running.dirs) fs.rmSync(/** @type {string} */ (dir), { recursive: true, force: true });
+    process.exit(130);
+  });
 }
 
 /** Meldet Grösse und Datum der echten Daten, ohne die Datei zu öffnen. */
@@ -89,7 +57,7 @@ function freePort() {
  * @param {string} rawPath
  * @param {Record<string, string>} [headers]
  * @param {string | Buffer} [body]
- * @returns {Promise<{ status: number, text: string }>}
+ * @returns {Promise<{ status: number, type: string, text: string }>}
  */
 function request(port, method, rawPath, headers = {}, body) {
   return new Promise((resolve, reject) => {
@@ -97,7 +65,11 @@ function request(port, method, rawPath, headers = {}, body) {
       /** @type {Buffer[]} */
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => resolve({
+        status: res.statusCode ?? 0,
+        type: String(res.headers['content-type'] ?? ''),
+        text: Buffer.concat(chunks).toString('utf8'),
+      }));
     });
     req.on('error', reject);
     req.setTimeout(10_000, () => req.destroy(new Error(`Zeitüberschreitung bei ${method} ${rawPath}`)));
@@ -126,51 +98,33 @@ function waitForExit(child, timeoutMs) {
 }
 
 /**
- * Startet Lernfluss mit einer synthetischen Datendatei.
+ * Beendet einen Testserver mit SIGTERM und meldet, ob er die Sperrdatei aufgeräumt hat.
+ * @param {import('node:child_process').ChildProcess} child
  * @param {string} dataFile
- * @param {number} port
  */
-function startLernfluss(dataFile, port) {
-  assertOutsideRealData(dataFile);
-  const child = spawn(process.execPath, [path.join(LERNFLUSS_DIR, 'server.js')], {
-    cwd: path.dirname(dataFile),
-    env: { ...process.env, LERNFLUSS_DATA: dataFile, PORT: String(port) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  child.stdout?.on('data', (chunk) => (output += chunk));
-  child.stderr?.on('data', (chunk) => (output += chunk));
-  return { child, output: () => output };
+async function stopServer(child, dataFile) {
+  child.kill('SIGTERM');
+  const exit = await waitForExit(child, 5_000);
+  if (exit === null) child.kill('SIGKILL');
+  running.children.delete(child);
+  const lock = path.join(path.dirname(dataFile), `.${path.basename(dataFile)}.lock`);
+  return { exit, lockLeft: fs.existsSync(lock) };
 }
 
-/**
- * @param {number} port
- * @param {number} pid
- */
-async function waitUntilReady(port, pid) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    try {
-      const res = await request(port, 'GET', '/api/ping');
-      if (res.status === 200 && JSON.parse(res.text).pid === pid) return;
-    } catch {
-      // Server startet noch
-    }
-    await sleep(25);
+/** @param {string} text */
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
-  throw new Error('Lernfluss ist nicht innerhalb von 10 s bereit geworden');
 }
 
 /**
- * Prüft die Lernfluss-API mit synthetischen Daten.
+ * Prüft die Lernfluss-API mit synthetischen Daten. Sollwerte = Verhalten von lernfluss-1.0.
  * @returns {Promise<{ passed: number, failed: string[] }>}
  */
 async function checkApi() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lernfluss-check-'));
-  const dataFile = path.join(dir, 'sets.json');
-  fs.writeFileSync(dataFile, JSON.stringify(makeLernflussTestData(), null, 2));
-  const port = await freePort();
-  const server = startLernfluss(dataFile, port);
   let passed = 0;
   /** @type {string[]} */
   const failed = [];
@@ -184,18 +138,14 @@ async function checkApi() {
     else failed.push(`${name}${detail ? ` (${detail})` : ''}`);
   };
   const json = { 'Content-Type': 'application/json' };
-  /** @param {string} text */
-  const parse = (text) => {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  };
+
+  const port = await freePort();
+  const server = await startLernflussWithTestData(port);
+  running.children.add(server.child);
+  running.dirs.add(server.dir);
+  let current = server.child;
 
   try {
-    await waitUntilReady(port, server.child.pid ?? -1);
-
     let res = await request(port, 'GET', '/api/ping');
     check('GET /api/ping → 200', res.status === 200 && parse(res.text)?.app === 'lernfluss', `${res.status}`);
     res = await request(port, 'GET', '/api/sets');
@@ -205,8 +155,7 @@ async function checkApi() {
       title: 'API-Test', description: 'x',
       cards: [{ term: 'ARP', definition: 'IP zu MAC' }, { term: 'ICMP', definition: 'ping' }],
     }));
-    const created = parse(res.text);
-    const id = String(created?.id ?? '');
+    const id = String(parse(res.text)?.id ?? '');
     check('POST /api/sets (JSON) → 201', res.status === 201 && id !== '', `${res.status}`);
     res = await request(port, 'GET', `/api/sets/${id}`);
     const before = parse(res.text);
@@ -237,6 +186,7 @@ async function checkApi() {
 
     const foreign = /** @type {Array<[string, string, string, Record<string, string>]>} */ ([
       ['POST fremde Origin → 403', 'POST', '/api/sets', { ...json, Origin: 'http://evil.example' }],
+      ['PUT fremde Origin → 403', 'PUT', `/api/sets/${id}`, { ...json, Origin: 'http://evil.example' }],
       ['POST Origin null → 403', 'POST', '/api/sets', { ...json, Origin: 'null' }],
       ['POST Sec-Fetch-Site cross-site → 403', 'POST', '/api/sets', { ...json, 'Sec-Fetch-Site': 'cross-site' }],
       ['POST Origin localhost anderer Port → 403', 'POST', '/api/sets', { ...json, Origin: `http://localhost:${port + 1}` }],
@@ -246,9 +196,11 @@ async function checkApi() {
       ['GET Host = LAN-IP → 403', 'GET', '/api/sets', { Host: `192.168.1.10:${port}` }],
     ]);
     for (const [name, method, target, headers] of foreign) {
-      res = await request(port, method, target, headers, method === 'POST' ? '{"title":"x"}' : undefined);
+      res = await request(port, method, target, headers, method === 'GET' || method === 'DELETE' ? undefined : '{"title":"x"}');
       check(name, res.status === 403, `${res.status}`);
     }
+    res = await request(port, 'GET', `/api/sets/${id}`);
+    check('Fremde Anfragen haben nichts verändert', parse(res.text)?.title === 'API-Test umbenannt', res.text.slice(0, 60));
     res = await request(port, 'GET', '/api/sets', { Host: `localhost:${port}` });
     check('GET Host = localhost → 200', res.status === 200, `${res.status}`);
 
@@ -278,7 +230,7 @@ async function checkApi() {
     check('GET kaputte URI-Kodierung → 400', res.status === 400, `${res.status}`);
 
     // Pfad-Traversal: Es darf nie eine Datei ausserhalb von public/ herauskommen.
-    // Heutiges Verhalten (lernfluss-1.0): 404 bzw. 403, je nach Kodierung.
+    // Verhalten von lernfluss-1.0: 404 bzw. 403, je nach Kodierung.
     res = await request(port, 'GET', '/%2e%2e/server.js');
     check('Traversal /%2e%2e/server.js → 404', res.status === 404, `${res.status}`);
     res = await request(port, 'GET', '/..%2fserver.js');
@@ -289,6 +241,10 @@ async function checkApi() {
     check('GET /nope.html → 404', res.status === 404, `${res.status}`);
     res = await request(port, 'GET', '/');
     check('GET / → 200 (index.html)', res.status === 200 && res.text.includes('<html'), `${res.status}`);
+    res = await request(port, 'GET', '/js/main.js');
+    check('GET /js/main.js → text/javascript', res.status === 200 && res.type.startsWith('text/javascript'), res.type);
+    res = await request(port, 'GET', '/css/base.css');
+    check('GET /css/base.css → text/css', res.status === 200 && res.type.startsWith('text/css'), res.type);
 
     res = await request(port, 'DELETE', `/api/sets/${id}`);
     check('DELETE ohne Content-Type → 204', res.status === 204, `${res.status}`);
@@ -296,56 +252,77 @@ async function checkApi() {
     check('GET gelöschtes Set → 404', res.status === 404, `${res.status}`);
     res = await request(port, 'DELETE', `/api/sets/${id}`);
     check('DELETE gelöschtes Set nochmal → 404', res.status === 404, `${res.status}`);
-    res = await request(port, 'GET', '/api/sets');
-    check('GET /api/sets wieder 2 Sets', res.status === 200 && parse(res.text)?.length === 2, `${res.status}`);
 
     // Ein zweiter Server auf derselben Datendatei muss sich sofort verabschieden.
     const secondPort = await freePort();
-    const second = startLernfluss(dataFile, secondPort);
+    const second = spawnLernfluss(server.dataFile, secondPort);
+    running.children.add(second.child);
     const secondExit = await waitForExit(second.child, 5_000);
     if (secondExit === null) second.child.kill('SIGKILL');
+    running.children.delete(second.child);
     check('Zweiter Server auf derselben Datei beendet sich mit 0', secondExit === 0
       && second.output().includes('läuft bereits'), `exit=${secondExit}`);
+
+    // Gespeichertes muss einen Neustart überstehen.
+    res = await request(port, 'POST', '/api/sets', json, JSON.stringify({
+      title: 'Persistenz', description: 'Neustart-Test',
+      cards: [{ term: 'TCP', definition: 'verbindungsorientiert' }, { term: 'UDP', definition: 'verbindungslos' }],
+    }));
+    const kept = parse(res.text);
+    const firstCard = String(kept?.cards?.[0]?.id ?? '');
+    res = await request(port, 'PUT', `/api/sets/${kept?.id}`, json, JSON.stringify({ progress: { [firstCard]: 2 } }));
+    check('Set für den Neustart-Test angelegt', res.status === 200, `${res.status}`);
+
+    const stopped = await stopServer(current, server.dataFile);
+    check('SIGTERM beendet den Server und entfernt die Sperrdatei', stopped.exit !== null && !stopped.lockLeft,
+      `exit=${stopped.exit} lock=${stopped.lockLeft}`);
+
+    const restartPort = await freePort();
+    const restarted = spawnLernfluss(server.dataFile, restartPort);
+    running.children.add(restarted.child);
+    current = restarted.child;
+    await waitForDataFile(restarted, server.dataFile);
+    res = await request(restartPort, 'GET', `/api/sets/${kept?.id}`);
+    const reloaded = parse(res.text);
+    check('Nach dem Neustart sind Set, Karten und Fortschritt unverändert', res.status === 200
+      && reloaded?.title === 'Persistenz'
+      && JSON.stringify(reloaded?.cards?.map((/** @type {{ term: string, definition: string }} */ c) => [c.term, c.definition]))
+        === JSON.stringify([['TCP', 'verbindungsorientiert'], ['UDP', 'verbindungslos']])
+      && reloaded?.progress?.[firstCard] === 2, `${res.status}`);
+    res = await request(restartPort, 'GET', '/api/sets');
+    check('Nach dem Neustart: 3 Sets', parse(res.text)?.length === 3, `${parse(res.text)?.length}`);
   } finally {
-    server.child.kill('SIGTERM');
-    const exit = await waitForExit(server.child, 5_000);
-    if (exit === null) server.child.kill('SIGKILL');
-    const lockLeft = fs.existsSync(path.join(dir, '.sets.json.lock'));
-    check('SIGTERM beendet den Server und entfernt die Sperrdatei', exit !== null && !lockLeft,
-      `exit=${exit} lock=${lockLeft}`);
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopServer(current, server.dataFile);
+    fs.rmSync(server.dir, { recursive: true, force: true });
+    running.dirs.delete(server.dir);
   }
   return { passed, failed };
 }
 
 async function main() {
   if (process.argv.includes('--write-manifest')) {
-    const manifest = { createdFrom: 'lernfluss-1.0', files: currentHashes() };
-    fs.writeFileSync(MANIFEST_FILE, `${JSON.stringify(manifest, null, 2)}\n`);
-    console.log(`Manifest geschrieben: ${Object.keys(manifest.files).length} Dateien`);
+    const manifest = writeManifestFromTag();
+    console.log(`Manifest aus ${manifest.tag} (${manifest.commit.slice(0, 7)}) geschrieben: ${Object.keys(manifest.files).length} Dateien`);
     return;
   }
 
-  let ok = true;
   const problems = compareWithManifest();
-  if (problems.length === 0) {
-    console.log(`✓ Lernfluss-Code unverändert (${listLernflussCodeFiles().length} Dateien)`);
-  } else {
-    ok = false;
-    console.log(`✗ Lernfluss-Code verändert:\n  ${problems.join('\n  ')}`);
+  if (problems.length > 0) {
+    console.log(`✗ Lernfluss-Code verändert, der Wächter startet Lernfluss deshalb nicht:\n  ${problems.join('\n  ')}`);
+    process.exitCode = 1;
+    return;
   }
-
+  console.log(`✓ Lernfluss-Code unverändert (${Object.keys(readCurrentCode().entries).length} Dateien)`);
   console.log(`ℹ Echte Lerndaten: ${describeRealData()}`);
 
   const api = await checkApi();
+  const total = api.passed + api.failed.length;
   if (api.failed.length === 0) {
-    console.log(`✓ Lernfluss-API mit Testdaten: ${api.passed} von ${api.passed} Fällen wie erwartet`);
+    console.log(`✓ Lernfluss-API mit Testdaten: ${total} von ${total} Fällen wie erwartet`);
   } else {
-    ok = false;
-    console.log(`✗ Lernfluss-API: ${api.failed.length} von ${api.passed + api.failed.length} Fällen abweichend:\n  ${api.failed.join('\n  ')}`);
+    console.log(`✗ Lernfluss-API: ${api.failed.length} von ${total} Fällen abweichend:\n  ${api.failed.join('\n  ')}`);
+    process.exitCode = 1;
   }
-
-  if (!ok) process.exitCode = 1;
 }
 
 await main();

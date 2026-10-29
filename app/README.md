@@ -24,7 +24,9 @@ Bilder der Browser-Prüfung landen in `test-results/screens/`.
 
 ## Regeln
 
-- Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner.
+- Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner, und nur, wenn der Lernfluss-Code byte-gleich zum Tag `lernfluss-1.0` ist.
+- In diesem Repository nie `git clean -x`/`-X` und nie `git stash --all`/`-a`: Beide würden `data/` und `local/` (deine Lerndaten und die Sicherung) löschen bzw. wegpacken. Ein pre-commit-Hook (`tools/git-hooks/pre-commit`, eingeschaltet über `git config core.hooksPath app/tools/git-hooks`) verhindert, dass Lerndaten, privates Material, Datenbanken oder Geheimnisse committet werden.
+- Sicherungen der Lerndaten: `../local/backup/` und `~/Library/Application Support/Lernfluss-Sicherung/`, beide schreibgeschützt (`chflags uchg`).
 - StudyMate nutzt eigene Ports ausserhalb von 3000–3010, die Lernfluss für sich braucht.
 - Kommentare im Code auf Deutsch, Code und Namen auf Englisch, Oberfläche auf Englisch.
 - Inhalte des Modulbaukastens (PDFs, Handlungsziele, daraus erzeugte Fragen) kommen ohne schriftliche Zustimmung von ICT-Berufsbildung nicht ins Repository; sie liegen nur in `../local/`.

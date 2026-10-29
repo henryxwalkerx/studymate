@@ -1,7 +1,9 @@
 // Browser-Prüfung für StudyMate: jede Seite bei 375 px (Handy) und 1440 px, hell und dunkel.
 import { expect, test } from '@playwright/test';
 import { STUDYMATE_TEST_URL } from '../playwright.config.js';
-import { axeViolations, collectPageErrors, settle, smallTapTargets, tabThrough, widthsWithOverflow } from './layout-checks.js';
+import {
+  axeViolations, collectPageErrors, screenshotPath, settle, smallTapTargets, tabThrough, widthsFor, widthsWithOverflow,
+} from './layout-checks.js';
 
 const PAGES = [
   { name: 'home', path: '/', status: 200, heading: 'Learn smarter for your IT modules.' },
@@ -20,11 +22,11 @@ for (const target of PAGES) {
       await settle(page);
 
       await page.screenshot({
-        path: `test-results/screens/studymate/${testInfo.project.name}-${target.name}-${scheme}.png`,
+        path: screenshotPath('studymate', `${testInfo.project.name}-${target.name}-${scheme}.png`),
         fullPage: true,
       });
 
-      expect(await widthsWithOverflow(page), 'Breiten mit horizontaler Scrollleiste').toEqual([]);
+      expect(await widthsWithOverflow(page, widthsFor(testInfo.project.name)), 'Breiten mit horizontaler Scrollleiste').toEqual([]);
       expect(await smallTapTargets(page), 'Tippziele unter 44 × 44 px').toEqual([]);
       expect(await page.locator('h1').count(), 'genau eine h1').toBe(1);
       expect(await axeViolations(page), 'axe').toEqual([]);
@@ -47,7 +49,7 @@ test.describe('Modulsuche', () => {
     const input = page.getByRole('textbox', { name: 'Module number' });
     await expect(input).toHaveAttribute('aria-invalid', 'true');
     await expect(input).toBeFocused();
-    await page.screenshot({ path: `test-results/screens/studymate/${testInfo.project.name}-home-error.png` });
+    await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-home-error.png`) });
   });
 
   for (const value of ['abc', '12', 'M 1234', 'M0']) {
@@ -66,7 +68,7 @@ test.describe('Modulsuche', () => {
       await expect(page.getByRole('alert')).toBeEmpty();
       await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
       if (value === 'm 123') {
-        await page.screenshot({ path: `test-results/screens/studymate/${testInfo.project.name}-home-status.png` });
+        await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-home-status.png`) });
       }
     });
   }
@@ -115,7 +117,7 @@ test.describe('Anmeldung', () => {
     await expect(status).toContainText("max.muster@stu.gbchur.ch is a valid school address. Email sign-in isn't connected yet.");
     await expect(page.getByRole('alert')).toBeEmpty();
     expect(requests, 'keine Netzwerkanfrage').toBe(0);
-    await page.screenshot({ path: `test-results/screens/studymate/${testInfo.project.name}-login-status.png` });
+    await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-login-status.png`) });
   });
 
   test('«Continue without signing in» führt zur Startseite', async ({ page }) => {

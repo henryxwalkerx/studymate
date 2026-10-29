@@ -1,19 +1,23 @@
 # Echte Lerndaten von Lernfluss (inkl. Sperrdatei) – nie versionieren
-data/
+/data/
 
 # Privates, lokales Material: Sicherungen, Modulbaukasten-PDFs, Analysen, Anfragen.
 # Inhalte des Modulbaukastens dürfen ohne Zustimmung nicht ins Repository.
-local/
+/local/
 
-# StudyMate: Datenbank, Uploads und Geheimnisse
-app/var/
-app/.env*
+# StudyMate: Datenbank, Uploads und Geheimnisse – auch an anderen Orten nie versionieren
+/app/var/
+.env*
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
 
 # Abhängigkeiten und Testausgaben
 node_modules/
-app/test-results/
-app/playwright-report/
-app/blob-report/
+test-results/
+playwright-report/
+blob-report/
 
 # macOS
 .DS_Store

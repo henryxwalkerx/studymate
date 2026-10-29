@@ -1,0 +1,10 @@
+#!/bin/sh
+# Letztes Netz vor dem Commit: Echte Lerndaten, privates Material, Datenbanken und
+# Geheimnisse kommen nie ins Repository, auch nicht mit «git add -f».
+# Eingeschaltet über: git config core.hooksPath app/tools/git-hooks
+blocked=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(data|local)/|^app/var/|(^|/)\.env|\.(db|db-shm|db-wal|sqlite)$' || true)
+if [ -n "$blocked" ]; then
+  echo "Commit abgebrochen: Diese Dateien dürfen nicht ins Repository:" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  exit 1
+fi
