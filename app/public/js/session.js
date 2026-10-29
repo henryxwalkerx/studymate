@@ -1,7 +1,11 @@
 // Anmeldestatus im Browser und Konto-Bereich der Kopfzeile.
 // Der Server sagt über /api/session, wer angemeldet ist (Konto, Gast oder niemand) und wie
 // Anmeldelinks ankommen (in der Entwicklung im Terminal statt per Mail).
+// Bis der Status da ist, bleibt der Konto-Bereich leer: Er behauptet nie «Sign in», solange
+// StudyMate es nicht weiss. Andere Tabs erfahren An- und Abmelden über einen BroadcastChannel;
+// zusätzlich lädt der Status neu, sobald der Tab wieder sichtbar wird.
 import { html, renderHtml } from './html.js';
+import { clearNotice, flashNotice, showNotice } from './notice.js';
 
 /**
  * @typedef {object} SessionInfo
@@ -11,18 +15,47 @@ import { html, renderHtml } from './html.js';
 
 /** @type {SessionInfo | null} */
 let current = null;
+/** Status mindestens einmal geladen (sonst ist «niemand angemeldet» nur eine Vermutung) */
+let known = false;
+/** @type {Promise<SessionInfo | null> | null} */
+let firstLoad = null;
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studymate-auth') : null;
 
 /** @returns {Promise<SessionInfo>} */
 export async function loadSession() {
   const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin' });
   if (!res.ok) throw new Error(`Anmeldestatus nicht lesbar (${res.status})`);
   current = /** @type {SessionInfo} */ (await res.json());
+  known = true;
   return current;
 }
 
-/** Zuletzt geladener Status (oder null, solange er lädt) */
+/** Zuletzt geladener Status (oder null, solange er lädt oder nicht geladen werden konnte) */
 export function currentSession() {
   return current;
+}
+
+/** Wartet auf den ersten Status nach dem Start (null, wenn er nicht geladen werden konnte). */
+export function sessionReady() {
+  return firstLoad ?? Promise.resolve(current);
+}
+
+/**
+ * Satz für die Meldung unter der Kopfzeile.
+ * @param {SessionInfo | null} session
+ */
+export function describeSession(session) {
+  const user = session?.user;
+  if (!user) return "You're signed out.";
+  return user.isGuest ? "You're using StudyMate as a guest." : `Signed in as ${user.email}.`;
+}
+
+/** @param {SessionInfo | null} session */
+const identity = (session) => (session?.user ? (session.user.isGuest ? 'guest' : `user:${session.user.email}`) : 'none');
+
+/** Sagt den anderen Tabs, dass sich die Anmeldung geändert hat. */
+export function announceAuthChange() {
+  channel?.postMessage('changed');
 }
 
 /**
@@ -43,7 +76,11 @@ export function postAuth(path, body = {}) {
 export function renderAccount() {
   const slot = document.getElementById('account');
   if (!slot) return;
-  const user = current?.user ?? null;
+  if (!current) {
+    slot.replaceChildren();
+    return;
+  }
+  const user = current.user;
   if (user && !user.isGuest) {
     renderHtml(slot, html`
       <span class="account-email" title="${user.email}">${user.email}</span>
@@ -57,22 +94,65 @@ export function renderAccount() {
   }
 }
 
-/** Lädt den Status und richtet «Sign out» ein (Abmelden mit vollem Neuladen, damit nichts stehen bleibt). */
-export async function setupAccount() {
-  document.getElementById('account')?.addEventListener('click', async (event) => {
+/**
+ * Richtet den Konto-Bereich ein: Status laden, «Sign out», Abgleich mit anderen Tabs.
+ * @param {{ onIdentityChange: () => void }} options Seite neu zeichnen, wenn jemand anderes angemeldet ist
+ */
+export function setupAccount({ onIdentityChange }) {
+  const slot = document.getElementById('account');
+
+  // Abmelden: Erfolg lädt die App neu (dann bleibt nichts Privates stehen), ein Fehler wird gemeldet
+  slot?.addEventListener('click', async (event) => {
     const button = event.target instanceof Element ? event.target.closest('[data-action="sign-out"]') : null;
-    if (!(button instanceof HTMLButtonElement)) return;
-    button.disabled = true;
+    if (!(button instanceof HTMLButtonElement) || button.getAttribute('aria-disabled') === 'true') return;
+    // aria-disabled statt disabled: Der Fokus bleibt auf dem Knopf
+    button.setAttribute('aria-disabled', 'true');
+    button.textContent = 'Signing out…';
+    clearNotice();
     try {
-      await postAuth('/api/auth/sign-out');
-    } finally {
+      const res = await postAuth('/api/auth/sign-out');
+      if (!res.ok) throw new Error(`Status ${res.status}`);
+      announceAuthChange();
+      flashNotice(describeSession(null));
       location.assign('/');
+    } catch {
+      button.removeAttribute('aria-disabled');
+      button.textContent = 'Sign out';
+      showNotice("Signing out didn't work. Check your connection and try again.", 'problem');
     }
   });
-  try {
-    await loadSession();
-  } catch {
-    current = null;
-  }
-  renderAccount();
+
+  let started = false;
+  /** Status neu laden; hat sich die Person geändert, Seite neu zeichnen und es sagen. */
+  const refresh = async () => {
+    if (!started) return;
+    const before = known ? identity(current) : null;
+    try {
+      await loadSession();
+    } catch {
+      return;
+    }
+    renderAccount();
+    if (identity(current) === before) return;
+    onIdentityChange();
+    // Erster Erfolg nach einem Fehler beim Start: neu zeichnen, aber nichts melden
+    if (before !== null) showNotice(describeSession(current));
+  };
+  channel?.addEventListener('message', () => void refresh());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refresh();
+  });
+  // Zurück aus dem Cache des Browsers (bfcache): Stand kann veraltet sein
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) void refresh();
+  });
+
+  firstLoad = loadSession()
+    .catch(() => null)
+    .then((session) => {
+      started = true;
+      renderAccount();
+      return session;
+    });
+  return firstLoad;
 }

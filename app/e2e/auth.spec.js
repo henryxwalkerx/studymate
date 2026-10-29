@@ -1,8 +1,21 @@
-// Anmeldung im Browser: Link anfordern, Bestätigungsseite, Anmelden, Abmelden, Gast.
+// Anmeldung im Browser: Link anfordern, Bestätigungsseite mit Adresse, Anmelden, Abmelden, Gast,
+// zweiter Tab, Fehlerfälle. Adressen sind pro Lauf eindeutig (Limit: 3 Links pro Adresse und
+// 15 Minuten), damit sich die Tests wiederholen lassen.
 import { expect, test } from '@playwright/test';
 import { STUDYMATE_TEST_URL } from '../playwright.config.js';
 import { axeViolations, collectPageErrors, screenshotPath, settle, smallTapTargets, widthsFor, widthsWithOverflow } from './layout-checks.js';
 import { lastSignInLink } from './outbox.js';
+
+const TITLE_901 = 'M901 - Testmodul Serverdienste einrichten';
+
+/**
+ * Eindeutige Schuladresse für diesen Testlauf.
+ * @param {import('@playwright/test').TestInfo} testInfo
+ * @param {string} name
+ */
+function uniqueEmail(testInfo, name) {
+  return `${name}.${testInfo.project.name}.${testInfo.repeatEachIndex}${testInfo.retry}.${Date.now().toString(36)}@stu.gbchur.ch`;
+}
 
 /**
  * Fordert über die Anmeldeseite einen Link an und gibt ihn zurück.
@@ -13,76 +26,183 @@ async function requestLink(page, email) {
   await page.goto(`${STUDYMATE_TEST_URL}/login`);
   await page.getByRole('textbox', { name: 'School email' }).fill(email);
   await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  await expect(page.getByRole('status')).toContainText('Sign-in link created');
+  await expect(page.getByRole('status').filter({ hasText: 'Sign-in link created' })).toBeVisible();
   const link = lastSignInLink(email);
   expect(link, 'Link in der Outbox').not.toBeNull();
   return /** @type {string} */ (link);
 }
 
-test('Anmelden über den Link: Bestätigungsseite, Token weg aus der Adresse, angemeldet, Abmelden', async ({ page }, testInfo) => {
+/**
+ * Meldet den Browser mit einer neuen Adresse an.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} email
+ */
+async function signIn(page, email) {
+  await page.goto(await requestLink(page, email));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+}
+
+/** @param {import('@playwright/test').Page} page */
+async function sessionUser(page) {
+  return (await (await page.request.get(`${STUDYMATE_TEST_URL}/api/session`)).json()).user;
+}
+
+test('Anmelden: Adresse vor dem Klick sichtbar, Token weg aus der Adresse, Meldung, Abmelden', async ({ page }, testInfo) => {
   const errors = collectPageErrors(page);
-  const email = `flow.${testInfo.project.name}@stu.gbchur.ch`;
+  const email = uniqueEmail(testInfo, 'flow');
   const link = await requestLink(page, email);
 
   await page.goto(link);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to StudyMate');
+  await expect(page.getByText(`You're about to sign in as ${email} on this device.`)).toBeVisible();
   expect(new URL(page.url()).hash, 'Token aus der Adresszeile entfernt').toBe('');
   await settle(page);
   await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-confirm.png`) });
+  expect(await axeViolations(page), 'axe Bestätigungsseite').toEqual([]);
 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+  await expect(page.locator('#notice-status')).toHaveText(`Signed in as ${email}.`);
   const signOut = page.getByRole('button', { name: 'Sign out' });
   await expect(signOut).toBeVisible();
-  await expect(page.getByText(email)).toHaveCount(1);
+  expect(await sessionUser(page)).toEqual({ isGuest: false, email });
   await settle(page);
   await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-signed-in.png`) });
 
-  // Kopfzeile mit Konto: Layout und Tippziele auf allen Breiten
+  // Kopfzeile mit Konto und Meldung: Layout und Tippziele auf allen Breiten
   expect(await widthsWithOverflow(page, widthsFor(testInfo.project.name)), 'Scrollleiste').toEqual([]);
   expect(await smallTapTargets(page), 'Tippziele unter 44 × 44 px').toEqual([]);
   expect(await axeViolations(page), 'axe').toEqual([]);
 
   await signOut.click();
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
-  const session = await page.request.get(`${STUDYMATE_TEST_URL}/api/session`);
-  expect((await session.json()).user).toBeNull();
+  await expect(page.locator('#notice-status')).toHaveText("You're signed out.");
+  expect(await sessionUser(page)).toBeNull();
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Ein Link funktioniert nur einmal', async ({ page }, testInfo) => {
-  const email = `once.${testInfo.project.name}@stu.gbchur.ch`;
+test('Ein Link funktioniert nur einmal: beim zweiten Öffnen gleich der Hinweis, kein «Sign in»', async ({ page }, testInfo) => {
+  const errors = collectPageErrors(page);
+  const email = uniqueEmail(testInfo, 'once');
   const link = await requestLink(page, email);
   await page.goto(link);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
   await page.goto(link);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toContainText('This sign-in link has expired or was already used.');
+  await expect(page.getByText('This sign-in link has expired or was already used.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Request a new link' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+  expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Bestätigungsseite ohne Token: klarer Hinweis, Knopf gesperrt', async ({ page }) => {
+test('Bestätigungsseite ohne Token: Hinweis passend zur Entwicklung, kein nutzloser Knopf', async ({ page }) => {
   await page.goto(`${STUDYMATE_TEST_URL}/login/confirm`);
-  await expect(page.getByRole('alert')).toContainText('This page only works with the sign-in link from your email.');
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+  await expect(page.getByRole('alert').filter({ hasText: 'This page only works with a sign-in link.' }))
+    .toContainText('In this development build, the link appears in the terminal where StudyMate is running.');
+  await expect(page.getByRole('link', { name: 'Request a sign-in link' })).toHaveAttribute('href', '/login');
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });
 
-test('Gast: «Continue without signing in», dann im selben Browser anmelden', async ({ page }, testInfo) => {
+test('Angemeldet: Anmelde- und Bestätigungsseite sagen es, statt ein Formular zu zeigen', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'already');
+  await signIn(page, email);
+
+  await page.goto(`${STUDYMATE_TEST_URL}/login`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're already signed in");
+  await expect(page.getByText(`You're signed in as ${email}.`)).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'School email' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Continue without signing in' })).toHaveCount(0);
+
+  await page.goto(`${STUDYMATE_TEST_URL}/login/confirm`);
+  await expect(page.getByText(`You're already signed in as ${email}.`)).toBeVisible();
+  await page.getByRole('link', { name: 'Go to the start page' }).click();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+});
+
+test('Gast: «Continue without signing in», Hinweise für Gäste, dann im selben Browser anmelden', async ({ page }, testInfo) => {
   await page.goto(`${STUDYMATE_TEST_URL}/login`);
   await page.getByRole('link', { name: 'Continue without signing in' }).click();
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
-  let session = await (await page.request.get(`${STUDYMATE_TEST_URL}/api/session`)).json();
-  expect(session.user).toEqual({ isGuest: true, email: null });
+  await expect(page.locator('#notice-status')).toHaveText("You're using StudyMate as a guest.");
+  expect(await sessionUser(page)).toEqual({ isGuest: true, email: null });
   if (testInfo.project.name === 'desktop') await expect(page.getByText('Guest', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
-  const email = `guest.${testInfo.project.name}@stu.gbchur.ch`;
-  const link = await requestLink(page, email);
-  await page.goto(link);
+  // Anmeldeseite für Gäste: Hinweis, kein zweites «Continue without signing in»
+  await page.goto(`${STUDYMATE_TEST_URL}/login`);
+  await expect(page.getByText('what you saved as a guest moves to your account.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue without signing in' })).toHaveCount(0);
+
+  const email = uniqueEmail(testInfo, 'guest');
+  await page.goto(await requestLink(page, email));
+  await expect(page.getByText('What you saved as a guest moves to this account.')).toBeVisible();
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  session = await (await page.request.get(`${STUDYMATE_TEST_URL}/api/session`)).json();
-  expect(session.user).toEqual({ isGuest: false, email });
+  expect(await sessionUser(page)).toEqual({ isGuest: false, email });
+});
+
+test('Zweiter Tab: Abmelden in einem Tab räumt den anderen sofort auf', async ({ page, context }, testInfo) => {
+  await signIn(page, uniqueEmail(testInfo, 'tabs'));
+  const other = await context.newPage();
+  await other.goto(`${STUDYMATE_TEST_URL}/module/901`);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText(TITLE_901);
+  await expect(other.getByLabel('Date of your next test in M901')).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('#notice-status')).toHaveText("You're signed out.");
+
+  await expect(other.locator('#account').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(other.locator('#notice-status')).toHaveText("You're signed out.");
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText(TITLE_901);
+  await expect(other.getByLabel('Date of your next test in M901')).toHaveCount(0);
+  await expect(other.getByRole('region', { name: 'Next test' })).toContainText('Sign in or continue as a guest');
+});
+
+test('Abmelden scheitert (offline): Meldung, man bleibt angemeldet, Fokus bleibt auf dem Knopf', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'signout-offline');
+  await signIn(page, email);
+  await page.route('**/api/auth/sign-out', (route) => route.abort('internetdisconnected'));
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  await signOut.click();
+  await expect(page.locator('#notice-alert')).toHaveText("Signing out didn't work. Check your connection and try again.");
+  await expect(signOut).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(signOut).toBeFocused();
+  await page.unroute('**/api/auth/sign-out');
+  expect(await sessionUser(page)).toEqual({ isGuest: false, email });
+  await settle(page);
+  await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-signout-failed.png`) });
+});
+
+test('Bestätigungsseite: Netz weg beim Einlösen, der Link gilt weiter, der zweite Versuch klappt', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'confirm-offline');
+  await page.goto(await requestLink(page, email));
+  await expect(page.getByText(`You're about to sign in as ${email} on this device.`)).toBeVisible();
+
+  await page.route('**/api/auth/magic-link/verify**', (route) => route.abort('internetdisconnected'));
+  const button = page.getByRole('button', { name: 'Sign in' });
+  await button.click();
+  await expect(page.locator('.login-status')).toHaveText("StudyMate can't be reached. Check your connection and try again.");
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(button).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Request a new link' })).toHaveCount(0);
+
+  await page.unroute('**/api/auth/magic-link/verify**');
+  await button.click();
+  await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+  await expect(page.locator('#notice-status')).toHaveText(`Signed in as ${email}.`);
+});
+
+test('Direkter Aufruf der Einlöse-Adresse (wie durch eine fremde Seite) meldet nicht an; der Link gilt weiter', async ({ page }, testInfo) => {
+  const email = uniqueEmail(testInfo, 'direct');
+  const link = await requestLink(page, email);
+  const token = new URLSearchParams(new URL(link).hash.slice(1)).get('token') ?? '';
+  const response = await page.goto(`${STUDYMATE_TEST_URL}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=%2F`);
+  expect(response?.status()).toBe(403);
+  expect(await sessionUser(page)).toBeNull();
+
+  await page.goto(link);
+  await expect(page.getByText(`You're about to sign in as ${email} on this device.`)).toBeVisible();
 });

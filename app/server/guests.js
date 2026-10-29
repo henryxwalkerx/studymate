@@ -1,5 +1,5 @@
 // Gäste (Plugin anonymous von Better Auth): Übernahme ihrer Daten beim Login im selben
-// Browser und Aufräumen verwaister Gäste nach 30 Tagen.
+// Browser, Aufräumen verwaister Gäste nach 30 Tagen und abgelaufener Anmeldelinks.
 
 /**
  * Tabellen mit einer Spalte user_id, deren Zeilen beim Login vom Gast zum Konto wandern.
@@ -57,5 +57,17 @@ export function cleanupGuests(db, now = new Date()) {
       AND "createdAt" < ?
       AND NOT EXISTS (SELECT 1 FROM "session" s WHERE s."userId" = "user"."id" AND s."expiresAt" > ?)
   `).run(cutoff, now.toISOString());
+  return Number(result.changes);
+}
+
+/**
+ * Löscht abgelaufene Anmeldelinks. Better Auth entfernt einen Link erst beim Einlösen; ein nie
+ * benutzter Link bliebe sonst samt Adresse in der Datenbank.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {Date} [now]
+ * @returns {number} Anzahl gelöschter Links
+ */
+export function cleanupExpiredLinks(db, now = new Date()) {
+  const result = db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').run(now.toISOString());
   return Number(result.changes);
 }

@@ -1,5 +1,6 @@
 // Eigene API unter /api/ (die Anmeldung unter /api/auth/ beantwortet Better Auth).
 // Schreibzugriffe verlangen die eigene Origin (CSRF) und JSON; Antworten sind nie zwischengespeichert.
+import { createHash } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
 import { isValidExamDate } from '../shared/exam-date.js';
 import { officialModuleUrl } from './modules/catalog.js';
@@ -18,6 +19,29 @@ const EXAM_DATE_PATH = /^\/api\/my-modules\/([1-9]\d{2})\/exam-date$/;
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./modules/catalog.js').Catalog} catalog
  */
+
+/**
+ * Adresse zu einem noch gültigen Anmeldelink, ohne ihn einzulösen. Die Bestätigungsseite zeigt
+ * damit, für welches Konto «Sign in» gilt (gegen untergeschobene Links). Wer das Token hat,
+ * könnte es ohnehin einlösen; die Antwort verrät also nichts Neues.
+ * Better Auth 1.7.14 speichert «magic-link:» plus SHA-256 des Tokens (base64url) als identifier.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {unknown} token
+ * @param {Date} [now]
+ * @returns {string | null}
+ */
+export function emailForSignInLink(db, token, now = new Date()) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,256}$/.test(token)) return null;
+  const identifier = `magic-link:${createHash('sha256').update(token).digest('base64url')}`;
+  const row = db.prepare('SELECT "value", "expiresAt" FROM "verification" WHERE "identifier" = ?').get(identifier);
+  if (!row || typeof row.expiresAt !== 'string' || row.expiresAt <= now.toISOString()) return null;
+  try {
+    const value = JSON.parse(String(row.value));
+    return value?.type === 'magic-link' && typeof value.email === 'string' ? value.email.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 class HttpError extends Error {
   /**
@@ -130,6 +154,13 @@ export async function handleApi(app, req, res, url) {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
       const user = await currentUser(app, req);
       return sendJson(res, 200, { user: user && { isGuest: user.isGuest, email: user.email }, mailDelivery: app.mailer.delivery });
+    }
+
+    // Für welche Adresse gilt dieser Link? (Token im Body, nie in der URL)
+    if (url.pathname === '/api/sign-in-link') {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { email: emailForSignInLink(app.db, body?.token) });
     }
 
     let match = MODULE_PATH.exec(url.pathname);

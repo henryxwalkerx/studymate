@@ -56,7 +56,7 @@ test.describe('Modulsuche', () => {
 
   test('leere Eingabe: Fehlermeldung, aria-invalid, Fokus im Feld', async ({ page }, testInfo) => {
     await page.getByRole('button', { name: 'Look up' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Enter a module number, for example M123.');
+    await expect(page.locator('#module-error')).toHaveText('Enter a module number, for example M123.');
     const input = page.getByRole('textbox', { name: 'Module number' });
     await expect(input).toHaveAttribute('aria-invalid', 'true');
     await expect(input).toBeFocused();
@@ -67,7 +67,7 @@ test.describe('Modulsuche', () => {
     test(`ungültig «${value}»: Fehlermeldung`, async ({ page }) => {
       await page.getByRole('textbox', { name: 'Module number' }).fill(value);
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('alert')).toHaveText('That is not a module number. Enter one like M123.');
+      await expect(page.locator('#module-error')).toHaveText('That is not a module number. Enter one like M123.');
     });
   }
 
@@ -88,7 +88,7 @@ test.describe('Modulsuche', () => {
     const input = page.getByRole('textbox', { name: 'Module number' });
     await page.getByRole('button', { name: 'Look up' }).click();
     await input.fill('M1');
-    await expect(page.getByRole('alert')).toBeEmpty();
+    await expect(page.locator('#module-error')).toBeEmpty();
     await expect(input).not.toHaveAttribute('aria-invalid', 'true');
   });
 });
@@ -109,7 +109,7 @@ test.describe('Anmeldung', () => {
       const input = page.getByRole('textbox', { name: 'School email' });
       await input.fill(value);
       await page.getByRole('button', { name: 'Send sign-in link' }).click();
-      await expect(page.getByRole('alert')).toHaveText(message);
+      await expect(page.locator('#email-error')).toHaveText(message);
       await expect(input).toHaveAttribute('aria-invalid', 'true');
       await expect(input).toBeFocused();
       await expect(page.getByText(/signed in/i)).toHaveCount(0);
@@ -117,13 +117,14 @@ test.describe('Anmeldung', () => {
   }
 
   test('gültige Adresse: Link wird erzeugt, die Seite sagt ehrlich, dass keine Mail verschickt wurde', async ({ page }, testInfo) => {
-    const email = `status.${testInfo.project.name}@stu.gbchur.ch`;
+    // Pro Lauf eindeutig: höchstens 3 Links pro Adresse und 15 Minuten
+    const email = `status.${testInfo.project.name}.${testInfo.repeatEachIndex}${testInfo.retry}.${Date.now().toString(36)}@stu.gbchur.ch`;
     await page.getByRole('textbox', { name: 'School email' }).fill(`  ${email.toUpperCase()} `);
     await page.keyboard.press('Enter');
-    const status = page.getByRole('status');
+    const status = page.locator('.login-status');
     await expect(status).toContainText('Sign-in link created – no email was sent');
     await expect(status).toContainText(`The link for ${email} is in the terminal`);
-    await expect(page.getByRole('alert')).toBeEmpty();
+    await expect(page.locator('#email-error')).toBeEmpty();
     expect(lastSignInLink(email), 'Link in der Outbox').toMatch(/\/login\/confirm#token=/);
     await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-login-status.png`) });
   });

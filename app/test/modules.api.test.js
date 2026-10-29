@@ -136,7 +136,9 @@ test('Gast meldet sich an: Module und Prüfungsdatum gehen ins Konto über', asy
   });
   assert.equal(link.status, 200);
   const token = new URLSearchParams(new URL(server.sent[server.sent.length - 1].url).hash.slice(1)).get('token') ?? '';
-  const verified = await request(server.port, 'GET', `/api/auth/magic-link/verify?token=${token}`, { headers: { Cookie: cookie } });
+  const verified = await request(server.port, 'GET', `/api/auth/magic-link/verify?token=${token}`, {
+    headers: { Cookie: cookie, 'X-StudyMate-Confirm': '1' },
+  });
   assert.equal(verified.status, 200);
   const userCookie = cookiesFrom(verified.headers, cookie);
   const list = await request(server.port, 'GET', '/api/my-modules', { headers: { Cookie: userCookie } });

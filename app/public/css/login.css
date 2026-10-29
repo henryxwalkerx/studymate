@@ -81,6 +81,15 @@
   margin-top: 4px;
 }
 
+.status-box .btn {
+  margin-top: 12px;
+}
+
+/* Mit Fokus (nach einem Fehler) wie jedes andere Element sichtbar */
+.status-box:focus-visible {
+  outline-offset: 2px;
+}
+
 .break-anywhere {
   overflow-wrap: anywhere;
 }

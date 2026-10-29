@@ -57,8 +57,11 @@ export async function startTestServer() {
  * @returns {Promise<{ status: number, headers: http.IncomingHttpHeaders, text: string, json: any }>}
  */
 export function request(port, method, rawPath, { headers = {}, body } = {}) {
+  // Wie ein Browser bei fetch mit Text-Body: Content-Length statt chunked (der Server lehnt chunked ab)
+  const sized = body !== undefined && !Object.keys(headers).some((name) => /^(content-length|transfer-encoding)$/i.test(name));
+  const finalHeaders = sized ? { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } : headers;
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: rawPath, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: rawPath, headers: finalHeaders }, (res) => {
       /** @type {Buffer[]} */
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));

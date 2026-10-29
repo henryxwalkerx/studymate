@@ -16,7 +16,7 @@ test('leere Eingabe', () => {
 
 test('fremde Domains und Tricks mit der Domain', () => {
   for (const input of ['max@gmail.com', 'max@evil.stu.gbchur.ch', 'max@stu.gbchur.ch.evil.com', 'max@gbchur.ch',
-    'max@stu-gbchur.ch', 'max@stu.gbchur.chx', 'max@stu.gbchur.ch@evil.com', 'max', 'max@stu.gbchur.ch​',
+    'max@stu-gbchur.ch', 'max@stu.gbchur.chx', 'max@stu.gbchur.ch@evil.com', 'max', 'max@stu.gbchur.ch\u200b',
     'max@stu.gbchur.ch.', 'max@xn--stu-gbchur-ch.example']) {
     assert.deepEqual(checkSchoolEmail(input), { ok: false, problem: 'domain' }, JSON.stringify(input));
   }
@@ -27,7 +27,7 @@ test('ungültiger Teil vor dem @: nur ASCII-Buchstaben, Ziffern, Punkt, Binde- u
     'max..muster@stu.gbchur.ch', 'a@b@stu.gbchur.ch', 'max muster@stu.gbchur.ch', '@stu.gbchur.ch',
     '.max@stu.gbchur.ch', 'max.@stu.gbchur.ch', 'max,muster@stu.gbchur.ch', 's.jäger@stu.gbchur.ch',
     '<img/src=x/onerror=alert(1)>@stu.gbchur.ch', 'max(comment)@stu.gbchur.ch', '"max"@stu.gbchur.ch',
-    'max+alias@stu.gbchur.ch', 'max​.muster@stu.gbchur.ch', 'max‮.muster@stu.gbchur.ch',
+    'max+alias@stu.gbchur.ch', 'max\u200b.muster@stu.gbchur.ch', 'max\u202e.muster@stu.gbchur.ch',
     'mаx@stu.gbchur.ch', // kyrillisches а
     'ｍａｘ@stu.gbchur.ch', // Vollbreite
     'max%40evil@stu.gbchur.ch', 'max\tmuster@stu.gbchur.ch', 'max\u0000@stu.gbchur.ch',

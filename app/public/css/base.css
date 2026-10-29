@@ -149,10 +149,12 @@ h1[tabindex="-1"]:focus {
 }
 
 /* Konto-Bereich: Adresse und «Guest» erst ab genug Breite sichtbar, für Screenreader immer */
+/* Leer, solange der Anmeldestatus lädt: schon die spätere Höhe, damit die Kopfzeile nicht springt */
 .account {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
 }
 
 .account-email,
@@ -290,6 +292,28 @@ h1[tabindex="-1"]:focus {
 }
 
 /* ---------- Seitenlayout ---------- */
+
+/* Meldungen unter der Kopfzeile (notice.js). Ohne Text ohne Höhe; sie bleiben im DOM, damit
+   Screenreader neue Meldungen ansagen. Die Farbe ist nur Zusatz, der Text sagt alles. */
+.notice-area {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.notice:not(:empty) {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--text-strong);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.notice-problem:not(:empty) {
+  background: var(--danger-soft);
+}
 
 .page {
   max-width: 1200px;

@@ -14,7 +14,8 @@ import { handleApi } from './server/api.js';
 import { CLIENT_IP_HEADER, createAuth } from './server/auth.js';
 import { readConfig } from './server/config.js';
 import { migrate, openDatabase } from './server/db.js';
-import { cleanupGuests, moveGuestData } from './server/guests.js';
+import { cleanupExpiredLinks, cleanupGuests, moveGuestData } from './server/guests.js';
+import { safeLogText } from './server/log-safe.js';
 import { createDevMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
 import { loadCatalog } from './server/modules/catalog.js';
@@ -28,6 +29,16 @@ const GUEST_CLEANUP_INTERVAL_MS = 6 * 60 * 60_000;
 
 // Host-Header nur von der eigenen Maschine (Schutz gegen DNS-Rebinding, wie in Lernfluss)
 const LOCAL_HOST_HEADER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+// Vor StudyMate steht kein Proxy: Solche Header kämen vom Client selbst und würden Better Auth
+// falsche Adressen oder Protokolle vorgeben. Mit «Betrieb im Netz» neu entscheiden.
+const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip'];
+
+/** Grösster Body für /api/auth/* (Better Auth liest sonst alles in den Speicher) */
+const AUTH_BODY_LIMIT = 16 * 1024;
+
+/** Die Bestätigungsseite setzt diesen Header beim Einlösen; eine Navigation kann das nicht. */
+export const CONFIRM_HEADER = 'x-studymate-confirm';
 
 /** @type {Record<string, string>} */
 const MIME = {
@@ -166,6 +177,7 @@ export function createRequestHandler(app) {
 
       // Better Auth liest die IP nur aus Headern: Wert des Clients verwerfen, eigenen aus der Verbindung setzen
       delete req.headers[CLIENT_IP_HEADER];
+      for (const name of PROXY_HEADERS) delete req.headers[name];
       req.headers[CLIENT_IP_HEADER] = req.socket.remoteAddress ?? '';
 
       /** @type {URL} */
@@ -175,7 +187,15 @@ export function createRequestHandler(app) {
       } catch {
         return sendText(res, 400, 'Bad Request');
       }
-      if (url.pathname.startsWith('/api/auth/')) return await app.authHandler(req, res);
+      if (url.pathname.startsWith('/api/auth/')) {
+        res.setHeader('Cache-Control', 'no-store');
+        const refusal = refuseAuthRequest(req, url, app.origin);
+        if (refusal) {
+          res.writeHead(refusal.status, { 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' });
+          return void res.end(JSON.stringify({ code: refusal.code }));
+        }
+        return await app.authHandler(req, res);
+      }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await handleApi(app, req, res, url);
 
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -200,11 +220,36 @@ export function createRequestHandler(app) {
       if (path.extname(pathname) === '') return sendApp(req, res, 404);
       return sendText(res, 404, 'Not Found');
     } catch (error) {
-      console.error('Fehler bei', req.method, req.url?.split('?')[0], error instanceof Error ? error.message : error);
+      console.error('Fehler bei', safeLogText(req.method), safeLogText(req.url?.split('?')[0] ?? ''), safeLogText(error));
       if (!res.headersSent) sendText(res, 500, 'Internal Server Error');
       else res.destroy();
     }
   };
+}
+
+/**
+ * Riegel vor Better Auth. Gibt einen Grund zurück, wenn die Anfrage nicht weiter darf.
+ * @param {http.IncomingMessage} req
+ * @param {URL} url
+ * @param {string} origin
+ * @returns {{ status: number, code: string } | null}
+ */
+export function refuseAuthRequest(req, url, origin) {
+  // Nur die eigenen Seiten: Browser melden fremde Seiten, Bilder, Formulare und Navigationen
+  // über Sec-Fetch-Site. Ohne den Header (Werkzeuge, Tests) entscheiden die Regeln darunter.
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') return { status: 403, code: 'CROSS_SITE_REQUEST' };
+  if (req.headers['transfer-encoding'] !== undefined) return { status: 411, code: 'LENGTH_REQUIRED' };
+  if (Number(req.headers['content-length'] ?? 0) > AUTH_BODY_LIMIT) return { status: 413, code: 'BODY_TOO_LARGE' };
+  // Schreiben nur mit eigener Origin (verhindert auch, dass eine fremde Seite einen Gast aufzwingt)
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin) {
+    return { status: 403, code: 'INVALID_ORIGIN' };
+  }
+  // Login-CSRF: Ein Link wird nur per fetch der Bestätigungsseite eingelöst, nie als Navigation
+  if (url.pathname === '/api/auth/magic-link/verify' && req.headers[CONFIRM_HEADER] !== '1') {
+    return { status: 403, code: 'CONFIRMATION_REQUIRED' };
+  }
+  return null;
 }
 
 /**
@@ -254,8 +299,12 @@ export async function startServer(config, overrides = {}) {
     auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog: loadCatalog(config.catalogFile),
   });
 
-  cleanupGuests(db);
-  const cleanupTimer = setInterval(() => cleanupGuests(db), GUEST_CLEANUP_INTERVAL_MS);
+  const cleanup = () => {
+    cleanupGuests(db);
+    cleanupExpiredLinks(db);
+  };
+  cleanup();
+  const cleanupTimer = setInterval(cleanup, GUEST_CLEANUP_INTERVAL_MS);
   cleanupTimer.unref();
   server.on('close', () => {
     clearInterval(cleanupTimer);

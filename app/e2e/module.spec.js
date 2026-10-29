@@ -219,7 +219,7 @@ for (const scheme of /** @type {const} */ (['light', 'dark'])) {
 test('Server nicht erreichbar: ehrliche Meldung, «Try again» lädt neu, Fokus auf der Überschrift', async ({ page }, testInfo) => {
   await page.route('**/api/modules/901', (route) => route.abort('internetdisconnected'));
   await page.goto(`${STUDYMATE_TEST_URL}/module/901`);
-  await expect(page.getByRole('alert')).toHaveText("StudyMate can't be reached. Check your connection and try again.");
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText("StudyMate can't be reached. Check your connection and try again.");
   // Es lädt nichts mehr, also steht auch nicht mehr «Looking up» da
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('M901');
   await settle(page);
@@ -246,7 +246,7 @@ test('Zurück während des Ladens: Die verspätete Antwort ersetzt die Startseit
   await page.getByRole('button', { name: 'Look up' }).click();
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toHaveText('Looking up M901');
-  await expect(page.getByRole('status')).toHaveText('Looking up the official module description…');
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Looking up the official module description…');
 
   await page.goBack();
   await expect(heading).toHaveText('Learn smarter for your IT modules.');

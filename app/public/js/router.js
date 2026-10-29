@@ -3,6 +3,7 @@
 // die neue Seite ansagen. Der Server kennt dieselben Routen (shared/routes.js).
 import { matchRoute } from '../../shared/routes.js';
 import { html, renderHtml } from './html.js';
+import { clearNotice } from './notice.js';
 import * as home from './views/home.js';
 import * as loginConfirm from './views/login-confirm.js';
 import * as login from './views/login.js';
@@ -50,6 +51,7 @@ function showCurrent({ focus }) {
   cleanup = undefined;
   if (typeof previousCleanup === 'function') previousCleanup();
   shownPage = location.pathname + location.search;
+  clearNotice();
 
   const match = matchRoute(currentPathname());
   const view = match ? VIEWS[match.name] : notFound;
@@ -74,6 +76,11 @@ function showCurrent({ focus }) {
     const heading = root.querySelector('h1');
     if (heading instanceof HTMLElement) heading.focus();
   }
+}
+
+/** Zeichnet die aktuelle Seite neu, ohne den Fokus zu bewegen (z. B. nach An- oder Abmelden in einem anderen Tab). */
+export function refreshView() {
+  showCurrent({ focus: false });
 }
 
 /** @param {string} path Pfad mit Query und Sprungmarke */

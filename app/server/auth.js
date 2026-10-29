@@ -3,15 +3,18 @@
 //   der Klick auf «Sign in» löst das Token ein (Link-Scanner von Microsoft 365 öffnen Links vorab).
 // - Gastmodus über das Plugin anonymous; beim Login im selben Browser gehen die Gast-Daten mit.
 // - Rate-Limit pro IP so hoch, dass eine Klasse hinter einer Schul-IP durchkommt; dazu
-//   höchstens 3 Links pro Adresse in 15 Minuten.
+//   höchstens 3 Links pro Adresse in 15 Minuten (gezählt wird nur, was wirklich verschickt wird).
+// - Wer mit Konto angemeldet ist, wird nie still zum Gast.
+// Weitere Riegel (nur eigene Seiten, Body-Grenze, Einlösen nur per fetch) stehen in server.js.
 // - Datensparsam: Sessions speichern weder IP noch Browserkennung; Telemetrie ist aus.
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { getMigrations } from 'better-auth/db/migration';
 import { toNodeHandler } from 'better-auth/node';
 import { anonymous } from 'better-auth/plugins/anonymous';
 import { magicLink } from 'better-auth/plugins/magic-link';
 import { checkSchoolEmail } from '../shared/school-email.js';
+import { safeLogText } from './log-safe.js';
 
 /** Better Auth liest die Client-IP nur aus Headern; der Server setzt diesen aus der Verbindung. */
 export const CLIENT_IP_HEADER = 'x-studymate-client-ip';
@@ -37,6 +40,25 @@ const LINKS_PER_ADDRESS = { max: 3, windowMs: 15 * 60_000 };
 export async function createAuth({ db, origin, trustedOrigins, secret, mailer, onGuestLinked }) {
   /** @type {Map<string, number[]>} Zeitpunkte der letzten Links pro Adresse (im Speicher) */
   const linksPerAddress = new Map();
+  let lastPrune = 0;
+
+  /**
+   * Links an diese Adresse im laufenden Fenster. Räumt höchstens einmal pro Minute alte Adressen
+   * weg, damit die Liste nicht wächst.
+   * @param {string} address
+   */
+  const recentLinks = (address) => {
+    const now = Date.now();
+    const fresh = (/** @type {number} */ at) => now - at < LINKS_PER_ADDRESS.windowMs;
+    if (now - lastPrune > 60_000) {
+      lastPrune = now;
+      for (const [key, times] of linksPerAddress) if (!times.some(fresh)) linksPerAddress.delete(key);
+    }
+    return (linksPerAddress.get(address) ?? []).filter(fresh);
+  };
+  const tooManyLinks = () => new APIError('TOO_MANY_REQUESTS', {
+    message: 'Too many sign-in links for this address.', code: 'ADDRESS_RATE_LIMITED',
+  });
 
   const config = {
     appName: 'StudyMate',
@@ -45,7 +67,13 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
     database: db,
     trustedOrigins,
     telemetry: { enabled: false },
-    logger: { level: /** @type {const} */ ('warn') },
+    logger: {
+      level: /** @type {const} */ ('warn'),
+      // Better Auth gibt Eingaben roh aus (z. B. «Invalid callbackURL: …»): erst entschärfen
+      log: (/** @type {string} */ level, /** @type {string} */ message, /** @type {unknown[]} */ ...args) => {
+        console.error(`[auth] ${level}: ${safeLogText(message)}`, ...args.map(safeLogText));
+      },
+    },
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     rateLimit: {
       // Standard wäre nur im Betrieb (NODE_ENV=production) aktiv
@@ -75,20 +103,24 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
       },
     },
     hooks: {
-      // Früh ablehnen: keine Mail an fremde Adressen, höchstens 3 Links pro Adresse in 15 Minuten
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/sign-in/anonymous') {
+          // Ein Konto wird nicht still zum Gast (veralteter Tab, Status noch nicht geladen)
+          const current = await getSessionFromCtx(ctx, { disableRefresh: true });
+          if (current && !current.user.isAnonymous) {
+            throw new APIError('BAD_REQUEST', { message: 'Already signed in.', code: 'ALREADY_SIGNED_IN' });
+          }
+          return;
+        }
         if (ctx.path !== '/sign-in/magic-link') return;
-        const check = checkSchoolEmail(String(ctx.body?.email ?? ''));
-        if (!check.ok) {
+        // Früh ablehnen: keine Mail an fremde Adressen. Das Limit pro Adresse wird hier nur
+        // geprüft; zählen darf erst der Versand, sonst sperren ungültige Anfragen fremde Adressen.
+        const email = ctx.body?.email;
+        const check = typeof email === 'string' ? checkSchoolEmail(email) : null;
+        if (!check?.ok) {
           throw new APIError('BAD_REQUEST', { message: 'Only school addresses can sign in.', code: 'DOMAIN_NOT_ALLOWED' });
         }
-        const now = Date.now();
-        const recent = (linksPerAddress.get(check.email) ?? []).filter((at) => now - at < LINKS_PER_ADDRESS.windowMs);
-        if (recent.length >= LINKS_PER_ADDRESS.max) {
-          throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many sign-in links for this address.', code: 'ADDRESS_RATE_LIMITED' });
-        }
-        recent.push(now);
-        linksPerAddress.set(check.email, recent);
+        if (recentLinks(check.email).length >= LINKS_PER_ADDRESS.max) throw tooManyLinks();
       }),
     },
     plugins: [
@@ -96,9 +128,15 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
         expiresIn: LINK_VALID_SECONDS,
         storeToken: 'hashed',
         sendMagicLink: async ({ email, token }) => {
+          // Läuft nach Origin-, CSRF- und Formatprüfung: erst jetzt zählt der Link
+          const address = email.trim().toLowerCase();
+          const recent = recentLinks(address);
+          if (recent.length >= LINKS_PER_ADDRESS.max) throw tooManyLinks();
+          recent.push(Date.now());
+          linksPerAddress.set(address, recent);
           // Token im Fragment (#): Es geht nie an den Server, ein Scanner verbraucht nichts
           const url = `${origin}/login/confirm#token=${encodeURIComponent(token)}`;
-          await mailer.sendSignInLink({ email: email.trim().toLowerCase(), url });
+          await mailer.sendSignInLink({ email: address, url });
         },
       }),
       anonymous({
