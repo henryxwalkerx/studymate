@@ -31,6 +31,8 @@ const LINKS_PER_ADDRESS = { max: 3, windowMs: 15 * 60_000 };
  * @property {string} secret
  * @property {import('./mailer.js').Mailer} mailer
  * @property {(guestId: string, userId: string) => void} onGuestLinked
+ * @property {number} [classLimit] Anmelde-Anfragen pro Minute und IP (Standard 60). Nur die
+ *   Browser-Prüfung setzt ihn höher: Dort kommen alle Tests von 127.0.0.1 und legen viele Gäste an
  */
 
 /**
@@ -38,7 +40,9 @@ const LINKS_PER_ADDRESS = { max: 3, windowMs: 15 * 60_000 };
  * ein abweichendes Schema), dann die Instanz und der Node-Handler für /api/auth/*.
  * @param {AuthOptions} options
  */
-export async function createAuth({ db, origin, trustedOrigins, secret, mailer, onGuestLinked }) {
+export async function createAuth({ db, origin, trustedOrigins, secret, mailer, onGuestLinked, classLimit = CLASS_LIMIT.max }) {
+  if (!Number.isSafeInteger(classLimit) || classLimit < 1) throw new Error('classLimit: ganze Zahl ab 1');
+  const classRule = { window: CLASS_LIMIT.window, max: classLimit };
   /** @type {Map<string, number[]>} Zeitpunkte der letzten Links pro Adresse (im Speicher) */
   const linksPerAddress = new Map();
   let lastPrune = 0;
@@ -85,9 +89,9 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
       // Standard wäre nur im Betrieb (NODE_ENV=production) aktiv
       enabled: true,
       customRules: {
-        '/sign-in/magic-link': CLASS_LIMIT,
-        '/magic-link/verify': CLASS_LIMIT,
-        '/sign-in/anonymous': CLASS_LIMIT,
+        '/sign-in/magic-link': classRule,
+        '/magic-link/verify': classRule,
+        '/sign-in/anonymous': classRule,
       },
     },
     user: {

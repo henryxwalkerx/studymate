@@ -23,7 +23,9 @@ const config = readConfig({
   // Synthetischer Katalog: 901 vorbereitet, 902 ohne Beschreibung, 903 ausserhalb des Pilots
   STUDYMATE_CATALOG: path.resolve(import.meta.dirname, '..', 'test', 'fixtures', 'catalog.json'),
 });
-const { server, origin, db } = await startServer(config);
+// Alle Browser-Tests kommen von 127.0.0.1 und legen viele Gäste an: Das Limit pro IP (sonst 60 pro
+// Minute) ist hier höher. Den echten Grenzwert prüfen die API-Tests (test/auth-guards.test.js).
+const { server, origin, db } = await startServer(config, { authClassLimit: 1_000 });
 saveModule(db, MODULE_901, { sourceFile: 'module-901.js', sourceSha256: 'test' });
 saveModule(db, { ...MODULE_901, number: '904', version: 1, versionLabel: '1.0', title: 'Testmodul Zweitmodul' },
   { sourceFile: 'module-904.js', sourceSha256: 'test' });

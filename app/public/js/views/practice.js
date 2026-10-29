@@ -5,7 +5,7 @@
 // (gemeisterte Frage zur Auffrischung).
 // Bewertet wird nur auf dem Server. Jede Antwort geht über den Antwort-Sender (eine Kennung pro
 // Antwort, weitere Versuche, übersteht ein Neuladen). Starten und Weitermachen ist derselbe Aufruf.
-// Tastatur: A–D oder 1–4 wählt, solange der Fokus in der Frage steht, Enter auf der gewählten
+// Tastatur: A–D oder 1–4 wählt, solange der Fokus auf einer Option steht, Enter auf der gewählten
 // Option prüft. Danach steht der Fokus auf «Next question», bei einer neuen Frage auf ihrer Überschrift.
 import { moduleLabel, modulePath } from '../../../shared/modules.js';
 import { createAnswerSender } from '../answer-sender.js';
@@ -236,6 +236,26 @@ export function show(root, params) {
     `);
   };
 
+  /**
+   * Die Runde gibt es nicht mehr oder sie ist abgebrochen (eine andere Auswahl, z. B. in einem
+   * anderen Tab): Die Antwort zählt nicht. Eine neue Runde erst auf Wunsch, sonst beendete dieser
+   * Tab gleich die Runde im anderen.
+   */
+  const showRoundEnded = () => {
+    status.textContent = '';
+    setProgress(null);
+    render(html`
+      <div class="panel practice-panel" tabindex="-1" data-focus>
+        <p>Your answer wasn't saved: this round has ended, maybe because a new round was started in another tab.</p>
+        <div class="practice-actions">
+          <button class="btn btn-primary" type="button" data-action="restart">Start a new round</button>
+          <a class="text-link" href="${modulePath(number)}">Back to module</a>
+        </div>
+      </div>
+    `, { focus: true });
+    body.querySelector('[data-action="restart"]')?.addEventListener('click', () => void load({ focus: true }));
+  };
+
   /** @param {RoundView} round @param {{ focus?: boolean }} [options] */
   const showRound = (round, { focus = false } = {}) => {
     status.textContent = '';
@@ -279,14 +299,14 @@ export function show(root, params) {
     setProgress(place);
     render(html`
       <section class="question-card" aria-labelledby="question-title">
-        <div class="question-tags">
+        <div class="question-tags" id="question-tags">
           <span class="chip chip-objective">Objective ${question.objective.number}</span>
           <span class="chip">${question.origin === 'sheet' ? 'from your sheet' : 'from the module'}</span>
           ${question.isRetry ? html`<span class="chip chip-again">Again</span>` : ''}
           ${question.isReview ? html`<span class="chip chip-review">Review</span>` : ''}
           ${question.origin === 'dev' && !question.reviewed ? html`<span class="chip">Development test question – not reviewed</span>` : ''}
         </div>
-        <h2 class="question-title" id="question-title" tabindex="-1" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
+        <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
         <div class="answer-options" role="group" aria-labelledby="question-title">
           ${question.options.map((option, index) => html`
             <button class="answer-option" type="button" aria-pressed="false">
@@ -307,6 +327,7 @@ export function show(root, params) {
     `, { focus });
 
     const card = /** @type {HTMLElement} */ (body.querySelector('.question-card'));
+    const group = /** @type {HTMLElement} */ (card.querySelector('.answer-options'));
     const buttons = /** @type {HTMLButtonElement[]} */ ([...card.querySelectorAll('.answer-option')]);
     const hintArea = /** @type {HTMLElement} */ (card.querySelector('.hint-area'));
     const feedback = /** @type {HTMLElement} */ (card.querySelector('.feedback-area'));
@@ -336,7 +357,9 @@ export function show(root, params) {
       else renderHtml(hintArea, html`<p class="hint-box"><b>Hint:</b> <span lang="de">${question.hint}</span></p>`);
     });
 
-    card.addEventListener('keydown', (event) => {
+    // Nur in der Gruppe der Optionen: Einzelne Tasten anderswo (z. B. von der Spracheingabe
+    // getippt) wählen nichts aus (WCAG 2.1.4), wie im Prototyp
+    group.addEventListener('keydown', (event) => {
       if (committed || event.altKey || event.ctrlKey || event.metaKey) return;
       const letter = LETTERS.indexOf(event.key.toUpperCase());
       const index = letter >= 0 ? letter : NUMBER_KEYS.indexOf(event.key);
@@ -376,7 +399,10 @@ export function show(root, params) {
       // aria-disabled statt disabled: Der Fokus bleibt, wo er ist
       for (const control of [...buttons, checkButton, dontKnowButton]) control.setAttribute('aria-disabled', 'true');
       button.textContent = 'Checking…';
+      // Dauert es, steht es auch in der Live-Region: Der Fokus liegt oft auf der Option, nicht auf dem Knopf
+      const slow = setTimeout(() => renderHtml(feedback, html`<p class="practice-note">Checking your answer…</p>`), 500);
       const outcome = await deliver({ roundId, position: question.position, choice });
+      clearTimeout(slow);
       if (signal.aborted) return;
       busy = false;
       if (outcome.status === 'ok') {
@@ -449,12 +475,15 @@ export function show(root, params) {
         showRound(round, { focus: true });
         return;
       }
-      if (outcome.error === 'round_abandoned') showNotice('A new round was started in another tab, so this one ended.');
+      if (outcome.error === 'round_abandoned') {
+        showRoundEnded();
+        return;
+      }
       void load({ focus: true });
       return;
     }
     if (outcome.status === 'gone') {
-      void load({ focus: true });
+      showRoundEnded();
       return;
     }
     if (outcome.status === 'unauthorized') {

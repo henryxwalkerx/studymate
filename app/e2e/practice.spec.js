@@ -127,6 +127,10 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
   await wrong.click();
   await expect(wrong).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Choose an answer first.')).toHaveCount(0);
+  // Gewählt ist nicht nur eine andere Farbe: dickerer Rahmen und fette Schrift
+  await expect(wrong).toHaveCSS('border-top-width', '3px');
+  await expect(wrong.locator('.answer-text')).toHaveCSS('font-weight', '800');
+  await expect(rightOption(page)).toHaveCSS('border-top-width', '2px');
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('.feedback-title')).toHaveText('Not quite - here is why.');
   await expect(page.getByText(`Erklärung zu Testfrage ${first}.`)).toBeVisible();
@@ -178,6 +182,9 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
     await next.click();
     expect(await shownQuestion(page)).toBe(expected);
     await expect(page.locator('.chip-again')).toHaveText('Again');
+    // Wer auf die Überschrift springt, hört die Hinweise mit
+    await expect(questionHeading(page)).toBeFocused();
+    await expect(questionHeading(page)).toHaveAccessibleDescription(/Objective 1.*from the module.*Again.*Development test question – not reviewed/);
     await answer(page, true);
   }
   const results = page.getByRole('button', { name: 'See results' });
@@ -226,6 +233,11 @@ test('Nur Tastatur: A–D und 1–4 wählen, Enter prüft, Fokus auf «Next ques
 
   await page.keyboard.press('Enter');
   await expect(counter(page)).toHaveText('Question 2 of 4');
+  await expect(questionHeading(page)).toBeFocused();
+  // Ausserhalb der Optionen wählen einzelne Tasten nichts (z. B. von der Spracheingabe getippt)
+  await page.keyboard.press('c');
+  await page.keyboard.press('2');
+  await expect(page.locator('.answer-option[aria-pressed="true"]')).toHaveCount(0);
   await expect(questionHeading(page)).toBeFocused();
   // Enter auf einer noch nicht gewählten Option wählt sie, das zweite Enter prüft
   await page.keyboard.press('Tab');
@@ -280,6 +292,90 @@ test('Zwei Tabs: schon beantwortet → Hinweis und aktueller Stand statt einer z
   expect(await openRound(page)).toMatchObject({ answered: 1, correct: 1 });
 });
 
+test('Runde in einem anderen Tab ersetzt (404 und 409): ehrlicher Hinweis, neue Runde erst auf Wunsch', async ({ page, context }) => {
+  const errors = collectPageErrors(page);
+  await continueAsGuest(page);
+  await page.goto(PRACTICE_901);
+  await expect(counter(page)).toHaveText('Question 1 of 10');
+  const ended = page.locator('.practice-panel');
+  const message = "Your answer wasn't saved: this round has ended, maybe because a new round was started in another tab.";
+
+  // Noch ohne Antwort: Die andere Auswahl löscht die Runde, die Antwort bekommt 404
+  const other = await context.newPage();
+  await other.goto(`${PRACTICE_901}?objective=2`);
+  await expect(counter(other)).toHaveText('Question 1 of 4');
+  await rightOption(page).click();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(ended).toContainText(message);
+  await expect(ended).toBeFocused();
+  await expect(counter(page)).toBeHidden();
+  // Nichts gezählt, und die Runde im anderen Tab läuft weiter
+  expect(await openRound(page)).toMatchObject({ answered: 0, total: 4 });
+
+  await ended.getByRole('button', { name: 'Start a new round' }).click();
+  await expect(counter(page)).toHaveText('Question 1 of 10');
+  await expect(questionHeading(page)).toBeFocused();
+
+  // Mit einer Antwort: Die andere Auswahl bricht die Runde ab, die nächste Antwort bekommt 409
+  await answer(page, true);
+  await page.getByRole('button', { name: 'Next question' }).click();
+  await other.reload();
+  await expect(counter(other)).toHaveText('Question 1 of 4');
+  await rightOption(page).click();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(ended).toContainText(message);
+  expect(await openRound(page)).toMatchObject({ answered: 0, total: 4 });
+  // Die Antworten auf die gelöschte und die abgebrochene Runde meldet Chromium als 404 und 409
+  expect(errors.filter((error) => !/status of (404|409)/.test(error)), 'Konsolenfehler').toEqual([]);
+});
+
+test('Session endet, während eine Frage offen ist: Hinweis und Weg zurück als Gast', async ({ page }) => {
+  await continueAsGuest(page);
+  await page.goto(PRACTICE_901);
+  await expect(counter(page)).toHaveText('Question 1 of 10');
+  // Abmelden wie aus einem anderen Gerät: Dieser Tab erfährt es erst mit der Antwort
+  const signOut = await page.evaluate(async () => (await fetch('/api/auth/sign-out', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  })).status);
+  expect(signOut).toBe(200);
+  await rightOption(page).click();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.locator('#notice-alert')).toHaveText('Your session has ended.');
+  const guest = page.getByRole('button', { name: 'Continue as a guest' });
+  await expect(guest).toBeFocused();
+  await guest.click();
+  await expect(counter(page)).toHaveText('Question 1 of 10');
+});
+
+test('Kontrastmodus (forced colors): Die gewählte Option bleibt erkennbar', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await continueAsGuest(page);
+  await page.goto(PRACTICE_901);
+  const options = page.locator('.answer-option');
+  await expect(options).toHaveCount(4);
+  await options.nth(1).click();
+  // Fokus weg von der Option: Ein Fokusrahmen soll hier nichts beweisen
+  await questionHeading(page).click();
+  const seen = await page.evaluate(() => {
+    // Vergleichsfarbe: was der Browser im Kontrastmodus für «Highlight» zeigt
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'Highlight';
+    document.body.append(probe);
+    const highlight = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {
+      active: matchMedia('(forced-colors: active)').matches,
+      highlight,
+      letters: [...document.querySelectorAll('.answer-letter')].map((el) => getComputedStyle(el).backgroundColor),
+      widths: [...document.querySelectorAll('.answer-option')].map((el) => getComputedStyle(el).borderTopWidth),
+    };
+  });
+  expect(seen.active, 'Kontrastmodus aktiv').toBe(true);
+  expect(seen.letters[1], 'gewählt: Buchstabe in der Systemfarbe für Auswahl').toBe(seen.highlight);
+  expect(seen.letters.filter((_, i) => i !== 1).every((color) => color !== seen.highlight), 'andere ohne').toBe(true);
+  expect(seen.widths).toEqual(['2px', '3px', '2px', '2px']);
+});
+
 test('Antwort kommt nicht an: Wahl bleibt fest, «Try again» sendet dieselbe; nach dem Neuladen steht die Auswertung da', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'Ablauf wie am Desktop; allein die Wartezeiten zwischen den Versuchen dauern 15,5 s');
   test.setTimeout(120_000);
@@ -293,6 +389,8 @@ test('Antwort kommt nicht an: Wahl bleibt fest, «Try again» sendet dieselbe; n
   await wrong.click();
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible();
+  // Dauert es, steht es auch in der Live-Region
+  await expect(page.locator('.feedback-area')).toHaveText('Checking your answer…');
   await expect(page.getByRole('alert').filter({ hasText: "Your answer couldn't be sent." }))
     .toHaveText("Your answer couldn't be sent. Check your connection and try again.", { timeout: 30_000 });
   const retry = page.getByRole('button', { name: 'Try again' });

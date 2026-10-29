@@ -179,10 +179,18 @@
   font-weight: 800;
 }
 
-/* Gewählt: Rahmen und gefüllter Buchstabe (nicht nur eine Farbe) */
+/* Gewählt: dickerer Rahmen, fette Schrift und gefüllter Buchstabe, nicht nur eine andere Farbe
+   (im Dunkeln liegen die Farben der Zustände zu nah beieinander). Der Innenabstand wird um das
+   Mehr an Rahmen kleiner, damit nichts springt */
 .answer-option[aria-pressed="true"] {
+  padding: 9px 13px;
+  border-width: 3px;
   border-color: var(--primary-text);
   background: var(--primary-soft);
+}
+
+.answer-option[aria-pressed="true"] .answer-text {
+  font-weight: 800;
 }
 
 .answer-option[aria-pressed="true"] .answer-letter {
@@ -211,6 +219,16 @@
 
 .answer-option.is-wrong .answer-mark {
   color: var(--danger-text);
+}
+
+/* Kontrastmodus (forced colors): Der Browser ersetzt Rahmen- und Flächenfarben durch Systemfarben.
+   Gewählt bleibt am dickeren Rahmen erkennbar und am Buchstaben in der Systemfarbe für Auswahl */
+@media (forced-colors: active) {
+  .answer-option[aria-pressed="true"] .answer-letter {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .hint-box {

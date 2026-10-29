@@ -272,7 +272,8 @@ function listen(server, port, host) {
 /**
  * Startet StudyMate: Datenbank, Anmeldung, HTTP-Server.
  * @param {import('./server/config.js').Config} config
- * @param {{ mailer?: import('./server/mailer.js').Mailer, random?: () => number }} [overrides] für Tests und Demo
+ * @param {{ mailer?: import('./server/mailer.js').Mailer, random?: () => number, authClassLimit?: number }} [overrides]
+ *   für Tests und Demo; authClassLimit nur für die Browser-Prüfung (alle Tests von einer IP)
  */
 export async function startServer(config, overrides = {}) {
   const mailer = overrides.mailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
@@ -297,7 +298,7 @@ export async function startServer(config, overrides = {}) {
   const trustedOrigins = [origin];
 
   const { auth, handler: authHandler } = await createAuth({
-    db, origin, trustedOrigins, secret, mailer,
+    db, origin, trustedOrigins, secret, mailer, classLimit: overrides.authClassLimit,
     onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
   });
   const catalog = loadCatalog(config.catalogFile);
