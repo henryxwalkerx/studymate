@@ -1,0 +1,126 @@
+// Übungsfragen: Prüfung mit zod und Speichern. Dieselbe Form gilt für Entwicklungsfragen, später
+// für Fragen der KI (Schritt 8) und aus Arbeitsblättern (Schritt 10): Frage, genau vier
+// verschiedene Optionen, eine richtige, Erklärung, optional ein Tipp, Bezug auf ein Handlungsziel.
+import { z } from 'zod';
+
+/** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
+
+export const QuestionSchema = z.object({
+  objective: z.number().int().min(1),
+  prompt: z.string().trim().min(1).max(1000),
+  options: z.array(z.string().trim().min(1).max(300)).length(4)
+    .refine((options) => new Set(options.map((option) => option.toLowerCase())).size === 4, 'Optionen müssen verschieden sein'),
+  correct: z.number().int().min(0).max(3),
+  explanation: z.string().trim().min(1).max(2000),
+  hint: z.string().trim().min(1).max(500).nullable().default(null),
+});
+
+/** @typedef {z.infer<typeof QuestionSchema>} Question */
+
+export const QuestionSetSchema = z.object({
+  module: z.string().regex(/^[1-9]\d{2}$/),
+  version: z.number().int().min(1),
+  language: z.enum(['de', 'en']),
+  questions: z.array(QuestionSchema.extend({ key: z.string().regex(/^[a-z0-9-]{1,40}$/) })).min(1)
+    .refine((questions) => new Set(questions.map((question) => question.key)).size === questions.length, 'Schlüssel doppelt'),
+});
+
+/**
+ * Speichert Fragen zu einer Modulfassung. Gleicher Schlüssel: Text wird aktualisiert, die ID
+ * bleibt (Antworten und Stände hängen an ihr). Handlungsziele müssen in der gespeicherten
+ * Beschreibung vorkommen. Fragen dieser Quelle, die nicht mehr dabei sind, werden zurückgezogen.
+ * @param {DatabaseSync} db
+ * @param {object} set
+ * @param {'dev' | 'ai' | 'sheet'} set.source
+ * @param {boolean} set.reviewed
+ * @param {string} set.keyPrefix Schlüsselraum dieser Quelle, z. B. «dev:123-2»
+ * @param {z.infer<typeof QuestionSetSchema>} set.data
+ * @param {Date} [now]
+ * @returns {{ saved: number, retired: number }}
+ */
+export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = new Date()) {
+  const parsed = QuestionSetSchema.parse(data);
+  const objectives = new Set(db.prepare(`
+    SELECT o.number FROM objective o JOIN module_version m ON m.id = o.module_version_id
+    WHERE m.number = ? AND m.version = ? AND m.language = 'de'
+  `).all(parsed.module, parsed.version).map((row) => Number(row.number)));
+  if (objectives.size === 0) throw new Error(`M${parsed.module} Version ${parsed.version} ist nicht importiert.`);
+  const unknown = parsed.questions.filter((question) => !objectives.has(question.objective));
+  if (unknown.length > 0) {
+    throw new Error(`Handlungsziel fehlt in M${parsed.module}: ${unknown.map((q) => `${q.key} → ${q.objective}`).join(', ')}`);
+  }
+
+  const stamp = now.toISOString();
+  const upsert = db.prepare(`
+    INSERT INTO question (source_key, source, reviewed, module_number, module_version, objective_number, language,
+      prompt, options, correct_option, explanation, hint, created_at, updated_at, retired_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    ON CONFLICT (source_key) DO UPDATE SET
+      reviewed = excluded.reviewed, objective_number = excluded.objective_number, language = excluded.language,
+      prompt = excluded.prompt, options = excluded.options, correct_option = excluded.correct_option,
+      explanation = excluded.explanation, hint = excluded.hint, updated_at = excluded.updated_at, retired_at = NULL
+  `);
+  db.exec('BEGIN');
+  try {
+    for (const question of parsed.questions) {
+      upsert.run(`${keyPrefix}:${question.key}`, source, reviewed ? 1 : 0, parsed.module, parsed.version, question.objective,
+        parsed.language, question.prompt, JSON.stringify(question.options), question.correct, question.explanation,
+        question.hint, stamp, stamp);
+    }
+    const keys = parsed.questions.map((question) => `${keyPrefix}:${question.key}`);
+    const { changes } = db.prepare(`
+      UPDATE question SET retired_at = ?
+      WHERE source_key LIKE ? ESCAPE '\\' AND retired_at IS NULL AND source_key NOT IN (SELECT value FROM json_each(?))
+    `).run(stamp, `${keyPrefix.replace(/[\\%_]/g, (char) => `\\${char}`)}:%`, JSON.stringify(keys));
+    db.exec('COMMIT');
+    return { saved: parsed.questions.length, retired: Number(changes) };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * @typedef {object} StoredQuestion
+ * @property {number} id
+ * @property {number} objective
+ * @property {string} prompt
+ * @property {string[]} options
+ * @property {number} correct
+ * @property {string} explanation
+ * @property {string | null} hint
+ * @property {'dev' | 'ai' | 'sheet'} source
+ * @property {boolean} reviewed
+ */
+
+/**
+ * @param {Record<string, unknown>} row
+ * @returns {StoredQuestion}
+ */
+export function toQuestion(row) {
+  return {
+    id: Number(row.id),
+    objective: Number(row.objective_number),
+    prompt: String(row.prompt),
+    options: JSON.parse(String(row.options)),
+    correct: Number(row.correct_option),
+    explanation: String(row.explanation),
+    hint: row.hint === null ? null : String(row.hint),
+    source: /** @type {StoredQuestion['source']} */ (row.source),
+    reviewed: row.reviewed === 1,
+  };
+}
+
+/**
+ * Aktive Fragen einer Modulfassung, optional nur eines Handlungsziels.
+ * @param {DatabaseSync} db
+ * @param {{ number: string, version: number, objective?: number | null }} module
+ * @returns {StoredQuestion[]}
+ */
+export function activeQuestions(db, { number, version, objective = null }) {
+  return db.prepare(`
+    SELECT * FROM question
+    WHERE module_number = ? AND module_version = ? AND retired_at IS NULL AND (? IS NULL OR objective_number = ?)
+    ORDER BY id
+  `).all(number, version, objective, objective).map(toQuestion);
+}

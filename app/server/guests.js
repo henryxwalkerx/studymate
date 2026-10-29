@@ -5,7 +5,7 @@
  * Übernahme beim Login, pro Tabelle mit Spalte user_id: ein SQL, das die Zeilen des Gasts
  * (zweiter Parameter) mit denen des Kontos (erster Parameter) zusammenführt. Was das Konto schon
  * hat, bleibt; leere Felder füllt der Gast. Danach löscht moveGuestData die Gastzeilen.
- * Mit dem Üben kommen weitere Tabellen dazu.
+ * Neue Tabellen mit user_id müssen hier stehen (ein Test prüft das).
  * @type {Record<string, string>}
  */
 export const GUEST_DATA_MERGES = {
@@ -16,6 +16,18 @@ export const GUEST_DATA_MERGES = {
     ON CONFLICT (user_id, module_number) DO UPDATE SET
       exam_date = COALESCE(user_module.exam_date, excluded.exam_date),
       last_opened_at = max(user_module.last_opened_at, excluded.last_opened_at)`,
+  // Runden und Antworten gehören ab jetzt dem Konto (IDs bleiben, nichts kollidiert)
+  practice_round: 'UPDATE practice_round SET user_id = ? WHERE user_id = ?',
+  answer: 'UPDATE OR IGNORE answer SET user_id = ? WHERE user_id = ?',
+  // Gleiche Frage in beiden: die höhere Stufe gilt (gezeigtes Wissen), Fehler zählen zusammen
+  question_state: `
+    INSERT INTO question_state (user_id, question_id, stage, familiar_round, misses, updated_at)
+    SELECT ?, question_id, stage, familiar_round, misses, updated_at FROM question_state WHERE user_id = ?
+    ON CONFLICT (user_id, question_id) DO UPDATE SET
+      stage = max(question_state.stage, excluded.stage),
+      familiar_round = CASE WHEN excluded.stage > question_state.stage THEN excluded.familiar_round ELSE question_state.familiar_round END,
+      misses = question_state.misses + excluded.misses,
+      updated_at = max(question_state.updated_at, excluded.updated_at)`,
 };
 
 export const GUEST_RETENTION_DAYS = 30;

@@ -54,4 +54,88 @@ export const MIGRATIONS = [
       ) STRICT;
     `),
   },
+  {
+    version: 2,
+    name: 'Übungsfragen, Runden, Antwortprotokoll, Stand pro Frage',
+    up: (db) => db.exec(`
+      -- Übungsfragen: Multiple Choice mit 4 Optionen, genau eine richtig. Bezug über Modulnummer,
+      -- Version und Nummer des Handlungsziels; das bleibt stabil, wenn eine Modulbeschreibung neu
+      -- importiert wird (die IDs der Handlungsziele ändern sich dabei). Fragen werden nie gelöscht,
+      -- nur zurückgezogen: Antworten und Stände hängen an ihnen.
+      CREATE TABLE question (
+        id INTEGER PRIMARY KEY,
+        source_key TEXT NOT NULL UNIQUE,
+        source TEXT NOT NULL CHECK (source IN ('dev', 'ai', 'sheet')),
+        reviewed INTEGER NOT NULL CHECK (reviewed IN (0, 1)),
+        module_number TEXT NOT NULL CHECK (length(module_number) = 3),
+        module_version INTEGER NOT NULL CHECK (module_version >= 1),
+        objective_number INTEGER NOT NULL CHECK (objective_number >= 1),
+        language TEXT NOT NULL CHECK (language IN ('de', 'en')),
+        prompt TEXT NOT NULL,
+        options TEXT NOT NULL,
+        correct_option INTEGER NOT NULL CHECK (correct_option BETWEEN 0 AND 3),
+        explanation TEXT NOT NULL,
+        hint TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        retired_at TEXT
+      ) STRICT;
+      CREATE INDEX question_module ON question (module_number, module_version, objective_number);
+
+      -- Eine Übungsrunde einer Person, optional nur für ein Handlungsziel
+      CREATE TABLE practice_round (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        module_number TEXT NOT NULL CHECK (length(module_number) = 3),
+        module_version INTEGER NOT NULL CHECK (module_version >= 1),
+        objective_number INTEGER CHECK (objective_number IS NULL OR objective_number >= 1),
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+      ) STRICT;
+      CREATE INDEX practice_round_user ON practice_round (user_id, module_number);
+
+      -- Fragen einer Runde in fester Reihenfolge; Wiederholungen kommen hinten dazu.
+      -- option_order: angezeigte Reihenfolge als Indizes in question.options, z. B. [2,0,3,1]
+      CREATE TABLE round_item (
+        round_id TEXT NOT NULL REFERENCES practice_round (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 0),
+        question_id INTEGER NOT NULL REFERENCES question (id),
+        is_retry INTEGER NOT NULL CHECK (is_retry IN (0, 1)),
+        option_order TEXT NOT NULL,
+        PRIMARY KEY (round_id, position)
+      ) STRICT;
+
+      -- Antwortprotokoll: Grundlage für Stufen, Fortschritt, Trefferquote und Tage in Folge.
+      -- client_id kommt vom Browser: Eine wiederholt gesendete Antwort zählt nur einmal.
+      CREATE TABLE answer (
+        id INTEGER PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        client_id TEXT NOT NULL,
+        round_id TEXT NOT NULL REFERENCES practice_round (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 0),
+        question_id INTEGER NOT NULL REFERENCES question (id),
+        chosen_option INTEGER NOT NULL CHECK (chosen_option BETWEEN 0 AND 3),
+        correct INTEGER NOT NULL CHECK (correct IN (0, 1)),
+        stage_before INTEGER NOT NULL CHECK (stage_before BETWEEN 0 AND 2),
+        stage_after INTEGER NOT NULL CHECK (stage_after BETWEEN 0 AND 2),
+        repeat_added INTEGER NOT NULL CHECK (repeat_added IN (0, 1)),
+        answered_at TEXT NOT NULL,
+        UNIQUE (user_id, client_id),
+        UNIQUE (round_id, position)
+      ) STRICT;
+      CREATE INDEX answer_user_question ON answer (user_id, question_id);
+
+      -- Stand einer Frage pro Person: 0 neu, 1 vertraut, 2 gemeistert. familiar_round ist die
+      -- Runde, in der die Frage (zuletzt) vertraut wurde; «gemeistert» braucht eine spätere Runde.
+      CREATE TABLE question_state (
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        question_id INTEGER NOT NULL REFERENCES question (id),
+        stage INTEGER NOT NULL CHECK (stage BETWEEN 0 AND 2),
+        familiar_round TEXT,
+        misses INTEGER NOT NULL DEFAULT 0 CHECK (misses >= 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, question_id)
+      ) STRICT;
+    `),
+  },
 ];

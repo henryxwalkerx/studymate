@@ -28,6 +28,17 @@ StudyMate verschickt im Entwicklungsmodus keine Mails. Nach «Send sign-in link�
 
 Datenbank (`var/studymate.db`) und das Entwicklungs-Secret (`var/auth-secret`) legt StudyMate beim ersten Start selbst an; beide sind nicht im Repository.
 
+## Module und Übungsfragen (nur lokal)
+
+| Befehl | Was er tut |
+|---|---|
+| `node tools/build-catalog.js` | Modulkatalog Informatiker/in EFZ 2021 aus `../local/mbk/` bauen |
+| `node tools/import-module.js <pdf> …` | Modulbeschreibungen (PDF aus dem Modulbaukasten) in die lokale Datenbank laden; nur Deutsch und genau die Fassung, die für INF 2021 gilt |
+| `node tools/seed-dev-questions.js ../local/dev-questions/m123-v2.json` | Entwicklungsfragen laden («Development test questions – not reviewed»); im Betrieb gesperrt |
+| `node tools/play-round.js` | spielt Übungsrunden über die API mit synthetischen Testfragen und zeigt Wiederholung, Aufstieg und Rundenende |
+
+Die Lernregeln (Rundengrösse 10, höchstens 60 % vertraute Fragen, Wiederholung am Rundenende, «gemeistert» nach zwei richtigen Antworten in verschiedenen Runden, ein Fehler stuft zurück) stehen in `shared/practice-engine.js`. Die Auswahl der Fragen entspricht Lernfluss; `test/practice-engine.test.js` prüft das gegen den eingefrorenen Lernfluss-Code.
+
 ## Regeln
 
 - Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner, und nur, wenn der Lernfluss-Code byte-gleich zum Tag `lernfluss-1.0` ist.

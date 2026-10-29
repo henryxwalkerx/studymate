@@ -1,15 +1,32 @@
 // Eigene API unter /api/ (die Anmeldung unter /api/auth/ beantwortet Better Auth).
 // Schreibzugriffe verlangen die eigene Origin (CSRF) und JSON; Antworten sind nie zwischengespeichert.
 import { fromNodeHeaders } from 'better-auth/node';
+import { z } from 'zod';
 import { isValidExamDate } from '../shared/exam-date.js';
 import { officialModuleUrl } from './modules/catalog.js';
 import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
+import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 
 const MAX_JSON_BODY = 16 * 1024;
 const MODULE_PATH = /^\/api\/modules\/([1-9]\d{2})$/;
 const MY_MODULE_PATH = /^\/api\/my-modules\/([1-9]\d{2})$/;
 const EXAM_DATE_PATH = /^\/api\/my-modules\/([1-9]\d{2})\/exam-date$/;
+const ROUNDS_PATH = '/api/practice/rounds';
+const ROUND_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})$/;
+const ANSWERS_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/answers$/;
+
+const StartRoundBody = z.object({
+  module: z.string().regex(/^[1-9]\d{2}$/),
+  objective: z.number().int().min(1).nullable().optional(),
+}).strict();
+
+const AnswerBody = z.object({
+  position: z.number().int().min(0).max(10_000),
+  choice: z.number().int().min(0).max(3),
+  // vom Browser erzeugt (z. B. crypto.randomUUID()), eine pro Antwort
+  clientId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
+}).strict();
 
 /**
  * @typedef {object} ApiContext
@@ -200,6 +217,53 @@ export async function handleApi(app, req, res, url) {
       if (examDate !== null && !isValidExamDate(examDate)) return sendJson(res, 400, { error: 'invalid_exam_date' });
       setExamDate(app.db, user.id, match[1], examDate);
       return sendJson(res, 200, { examDate });
+    }
+
+    // Üben (Konto oder Gast): Runde starten, offene Runde finden, Stand abfragen, antworten
+    if (url.pathname === ROUNDS_PATH) {
+      if (isRead) {
+        const number = url.searchParams.get('module') ?? '';
+        if (!/^[1-9]\d{2}$/.test(number)) return sendJson(res, 400, { error: 'invalid_module' });
+        const user = await currentUser(app, req);
+        if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+        const { state, entry } = lookupModule(app, number);
+        if (state !== 'ready' || !entry) return sendJson(res, 404, { error: 'module_not_ready' });
+        return sendJson(res, 200, { round: findOpenRound(app.db, user.id, { number, version: entry.version }) });
+      }
+      if (req.method !== 'POST') return methodNotAllowed(res, 'GET, HEAD, POST');
+      const parsed = StartRoundBody.safeParse(await readJsonBody(req));
+      if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
+      const user = await currentUser(app, req);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const { state, entry, module } = lookupModule(app, parsed.data.module);
+      if (state !== 'ready' || !entry || !module) return sendJson(res, 404, { error: 'module_not_ready' });
+      const objective = parsed.data.objective ?? null;
+      if (objective !== null && !module.objectives.some((item) => item.number === objective)) {
+        return sendJson(res, 400, { error: 'invalid_objective' });
+      }
+      const started = startRound(app.db, { userId: user.id, number: parsed.data.module, version: entry.version, objective });
+      return sendJson(res, started.round ? 201 : 200, started);
+    }
+
+    match = ROUND_PATH.exec(url.pathname);
+    if (match) {
+      if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
+      const user = await currentUser(app, req);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const round = loadRound(app.db, user.id, match[1]);
+      if (!round) return sendJson(res, 404, { error: 'round_not_found' });
+      return sendJson(res, 200, { round: roundView(app.db, round) });
+    }
+
+    match = ANSWERS_PATH.exec(url.pathname);
+    if (match) {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      const parsed = AnswerBody.safeParse(await readJsonBody(req));
+      if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
+      const user = await currentUser(app, req);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const { status, body } = answerRound(app.db, { userId: user.id, roundId: match[1], ...parsed.data });
+      return sendJson(res, status, body);
     }
 
     return sendJson(res, 404, { error: 'not_found' });
