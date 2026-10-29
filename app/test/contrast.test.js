@@ -64,6 +64,9 @@ const TEXT_PAIRS = [
   ['danger-text', 'bg'], ['danger-text', 'surface'], ['danger-text', 'danger-soft'],
   ['success-text', 'bg'], ['success-text', 'surface'], ['success-text', 'success-soft'],
   ['amber-text', 'amber-soft'],
+  // Hover-Zustände
+  // (.btn-ghost wechselt beim Hover auf text-strong, muted auf surface-hover kommt nicht vor)
+  ['on-primary', 'primary-hover'], ['text-strong', 'surface-hover'],
 ];
 const UI_PAIRS = [
   ['border-control', 'bg'], ['border-control', 'surface'], ['border-control', 'surface-2'],
@@ -92,4 +95,21 @@ test('Dunkel-Tokens sind für System- und Umschalter-Variante gleich', () => {
   const system = Object.fromEntries([...TOKENS.slice(start, TOKENS.indexOf('}', start)).matchAll(/--([\w-]+):\s*([^;]+);/g)]
     .map((m) => [m[1], m[2].trim()]));
   assert.deepEqual(system, readBlock(':root[data-theme="dark"]'));
+});
+
+test('Farben nur als Tokens: keine Hex-Werte ausserhalb von tokens.css', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+  /** @type {string[]} */
+  const offenders = [];
+  for (const rel of fs.readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.(css|js|html)$/.test(rel) || rel.endsWith('tokens.css')) continue;
+    const text = fs.readFileSync(path.join(root, rel), 'utf8');
+    for (const match of text.matchAll(/#[0-9a-f]{3,8}\b/gi)) {
+      // Sprungmarken und IDs in Selektoren/Links sind keine Farben
+      const before = text.slice(Math.max(0, match.index - 12), match.index);
+      if (/(href=["']|getElementById\(|querySelector\(|[\s,(]$)/.test(before) && !/:\s*$/.test(before)) continue;
+      offenders.push(`${rel}: ${match[0]}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
 });

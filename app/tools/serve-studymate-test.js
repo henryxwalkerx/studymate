@@ -19,7 +19,16 @@ const config = readConfig({
 const { server, origin } = await startServer(config);
 console.log(`StudyMate (Test) läuft unter ${origin}`);
 
-const stop = () => server.close(() => process.exit(0));
+// Beenden mit Frist: offene Verbindungen schliessen, spätestens nach 2 s hart beenden
+const stop = () => {
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => {
+    server.closeAllConnections();
+    process.exit(0);
+  }, 2_000).unref();
+};
+process.on('SIGHUP', stop);
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 // Stirbt Playwright ohne Abmeldung, hängt dieser Prozess an PID 1: dann beenden

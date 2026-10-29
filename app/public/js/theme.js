@@ -8,6 +8,8 @@ const STORAGE_KEY = 'studymate-theme';
 export function setupThemeToggle() {
   const button = document.getElementById('theme-toggle');
   if (!(button instanceof HTMLButtonElement)) return;
+  // Ohne JavaScript bleibt der Knopf verborgen, weil er dann nichts täte
+  button.hidden = false;
   const iconSlot = button.querySelector('.theme-toggle-icon');
   if (iconSlot) renderHtml(iconSlot, icons.moon);
 

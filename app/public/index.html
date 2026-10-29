@@ -24,7 +24,7 @@
         <div class="account" id="account">
           <a class="btn btn-secondary topbar-signin" href="/login">Sign in</a>
         </div>
-        <button class="btn btn-ghost theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
+        <button class="btn btn-ghost theme-toggle" id="theme-toggle" type="button" aria-pressed="false" hidden>
           <span class="theme-toggle-icon"></span>
           <span>Dark mode</span>
         </button>
@@ -32,6 +32,13 @@
     </div>
   </header>
 
-  <main id="app"></main>
+  <main id="app">
+    <noscript>
+      <div class="page page-center">
+        <h1 class="display-title">StudyMate needs JavaScript.</h1>
+        <p class="lead">Turn on JavaScript in your browser and reload the page.</p>
+      </div>
+    </noscript>
+  </main>
 </body>
 </html>

@@ -109,12 +109,13 @@ function sendApp(req, res, status) {
 /**
  * Findet eine statische Datei zu einem Pfad: /shared/… aus shared/, alles andere aus public/.
  * @param {string} pathname bereits dekodiert
+ * @param {{ publicDir: string, sharedDir: string }} [roots] austauschbar für Tests
  * @returns {string | 'forbidden' | null}
  */
-export function resolveStatic(pathname) {
+export function resolveStatic(pathname, roots = { publicDir: PUBLIC_DIR, sharedDir: SHARED_DIR }) {
   const [root, rel] = pathname.startsWith('/shared/')
-    ? [SHARED_DIR, pathname.slice('/shared/'.length)]
-    : [PUBLIC_DIR, pathname.slice(1)];
+    ? [roots.sharedDir, pathname.slice('/shared/'.length)]
+    : [roots.publicDir, pathname.slice(1)];
   if (rel === '') return null;
   const file = path.join(root, rel);
   if (!file.startsWith(root + path.sep)) return 'forbidden';
@@ -122,7 +123,10 @@ export function resolveStatic(pathname) {
   if (rel.split('/').some((segment) => segment.startsWith('.'))) return null;
   if (!(path.extname(file) in MIME)) return null;
   try {
-    return fs.statSync(file).isFile() ? file : null;
+    // Symlinks nie verfolgen: Der aufgelöste Pfad muss im selben Ordner liegen
+    if (!fs.statSync(file).isFile()) return null;
+    const real = fs.realpathSync.native(file);
+    return real.startsWith(fs.realpathSync.native(root) + path.sep) ? file : 'forbidden';
   } catch {
     return null;
   }
@@ -161,6 +165,8 @@ export function isSameOriginWrite(req, trustedOrigins) {
  * @property {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>} authHandler
  * @property {import('./server/mailer.js').Mailer} mailer
  * @property {string[]} trustedOrigins
+ * @property {string} canonicalHost z. B. 127.0.0.1:4100
+ * @property {string} origin z. B. http://127.0.0.1:4100
  */
 
 /**
@@ -195,13 +201,28 @@ export function createRequestHandler(app) {
   return async (req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     try {
-      if (!LOCAL_HOST_HEADER.test(req.headers.host ?? '')) return sendText(res, 403, 'Forbidden');
+      const host = (req.headers.host ?? '').toLowerCase();
+      if (!LOCAL_HOST_HEADER.test(host)) return sendText(res, 403, 'Forbidden');
+      // Nur eine Adresse: Cookies gelten pro Host. localhost und [::1] leiten auf die kanonische
+      // Adresse um; schreibende Anfragen über eine andere Adresse werden abgelehnt.
+      if (host !== app.canonicalHost) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 403, 'Forbidden');
+        const target = (req.url ?? '/').startsWith('/') ? req.url ?? '/' : '/';
+        res.writeHead(308, { Location: `${app.origin}${target}`, 'Cache-Control': 'no-store' });
+        return void res.end();
+      }
 
       // Better Auth liest die IP nur aus Headern: Wert des Clients verwerfen, eigenen aus der Verbindung setzen
       delete req.headers[CLIENT_IP_HEADER];
       req.headers[CLIENT_IP_HEADER] = req.socket.remoteAddress ?? '';
 
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      /** @type {URL} */
+      let url;
+      try {
+        url = new URL(req.url ?? '/', 'http://localhost');
+      } catch {
+        return sendText(res, 400, 'Bad Request');
+      }
       if (url.pathname.startsWith('/api/auth/')) return await app.authHandler(req, res);
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await handleApi(app, req, res, url);
 
@@ -271,13 +292,13 @@ export async function startServer(config, overrides = {}) {
   const port = typeof address === 'object' && address ? address.port : config.port;
   const host = config.host === '::1' ? '[::1]' : '127.0.0.1';
   const origin = `http://${host}:${port}`;
-  const trustedOrigins = [origin, `http://localhost:${port}`];
+  const trustedOrigins = [origin];
 
   const { auth, handler: authHandler } = await createAuth({
     db, origin, trustedOrigins, secret, mailer,
     onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
   });
-  handler = createRequestHandler({ auth, authHandler, mailer, trustedOrigins });
+  handler = createRequestHandler({ auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}` });
 
   cleanupGuests(db);
   const cleanupTimer = setInterval(() => cleanupGuests(db), GUEST_CLEANUP_INTERVAL_MS);
@@ -290,6 +311,8 @@ export async function startServer(config, overrides = {}) {
 }
 
 async function main() {
+  // Neue Dateien (Datenbank, Secret, Outbox) nur für dich lesbar
+  process.umask(0o077);
   const config = readConfig(process.env);
   const { server, origin } = await startServer(config);
   console.log(`StudyMate läuft unter ${origin}`);

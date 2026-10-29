@@ -41,8 +41,24 @@ export async function tabThrough(page, maxStops = 30) {
     const info = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el || el === document.body) return null;
+      // Sichtbar heisst: Rahmen ab 2 px, nicht durchsichtig, mit mindestens 3:1 zum Seitenhintergrund
+      /** @param {string} color */
+      const rgba = (color) => (color.match(/[\d.]+/g) ?? []).map(Number);
+      /** @param {number[]} rgb */
+      const luminance = (rgb) => {
+        const [r, g, b] = rgb.slice(0, 3).map((c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
       const style = getComputedStyle(el);
-      const visible = (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== 'none';
+      const outline = rgba(style.outlineColor);
+      const background = rgba(getComputedStyle(document.body).backgroundColor);
+      const opaque = outline.length < 4 || outline[3] > 0;
+      const [hi, lo] = [luminance(outline), luminance(background)].sort((a, b) => b - a);
+      const contrast = (hi + 0.05) / (lo + 0.05);
+      const visible = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 && opaque && contrast >= 3;
       const label = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
       return { key: `${el.tagName.toLowerCase()} «${label}»`, visible };
     });
@@ -179,3 +195,57 @@ export async function smallTapTargets(page) {
       .filter((target) => target.width < 44 || target.height < 44);
   });
 }
+
+/**
+ * Felder ohne Beschriftung (label, aria-label oder aria-labelledby).
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+export async function unlabeledFields(page) {
+  return page.evaluate(() => [...document.querySelectorAll('input, select, textarea')]
+    .filter((el) => !(el instanceof HTMLInputElement && ['hidden', 'submit', 'button'].includes(el.type)))
+    .filter((el) => {
+      const field = /** @type {HTMLInputElement} */ (el);
+      return (field.labels?.length ?? 0) === 0 && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby');
+    })
+    .map((el) => `${el.tagName.toLowerCase()}#${el.id}`));
+}
+
+/**
+ * Sichtbare Bedienelemente und Texte in der Kopfzeile und im Inhalt, die sich überlappen.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string[]>}
+ */
+export async function overlappingElements(page) {
+  return page.evaluate(() => {
+    const items = [...document.querySelectorAll('a, button, input, h1, .brand-name, .chip, .account-email')]
+      .filter((el) => {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 1 && rect.height > 1;
+      });
+    /** @type {string[]} */
+    const found = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const [a, b] = [items[i], items[j]];
+        if (a.contains(b) || b.contains(a)) continue;
+        const r = a.getBoundingClientRect();
+        const s = b.getBoundingClientRect();
+        const overlapX = Math.min(r.right, s.right) - Math.max(r.left, s.left);
+        const overlapY = Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top);
+        if (overlapX > 1 && overlapY > 1) {
+          const name = (/** @type {Element} */ el) => `${el.tagName.toLowerCase()} «${(el.textContent ?? '').trim().slice(0, 20)}»`;
+          found.push(`${name(a)} ↔ ${name(b)}`);
+        }
+      }
+    }
+    return found;
+  });
+}
+
+/** Textabstände nach WCAG 1.4.12 (Zeilenhöhe, Buchstaben-, Wort- und Absatzabstand) */
+export const WCAG_TEXT_SPACING = `
+  * { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }
+  p { margin-bottom: 2em !important; }
+`;

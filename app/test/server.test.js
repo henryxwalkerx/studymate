@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PORT, readConfig } from '../server/config.js';
+import { resolveStatic } from '../server.js';
 import { request as rawRequest, startTestServer } from './helpers/test-server.js';
 
 /** @type {Awaited<ReturnType<typeof startTestServer>>} */
@@ -90,7 +94,43 @@ test('Fremder Host-Header (DNS-Rebinding) ergibt 403', async () => {
     const res = await request('GET', '/', { Host: host });
     assert.equal(res.status, 403, host);
   }
-  assert.equal((await request('GET', '/', { Host: `localhost:${port}` })).status, 200);
+});
+
+test('Nur eine Adresse: localhost und [::1] leiten auf 127.0.0.1 um, Schreiben dort wird abgelehnt', async () => {
+  for (const host of [`localhost:${port}`, `[::1]:${port}`, `LOCALHOST:${port}`]) {
+    const res = await request('GET', '/login?x=1', { Host: host });
+    assert.equal(res.status, 308, host);
+    assert.equal(res.headers.location, `http://127.0.0.1:${port}/login?x=1`, host);
+  }
+  const write = await request('POST', '/api/auth/sign-out', { Host: `localhost:${port}`, Origin: `http://localhost:${port}` });
+  assert.equal(write.status, 403);
+});
+
+test('Ungültige Anfrageziele ergeben 400 statt 500', async () => {
+  for (const target of ['http://[', '//']) {
+    const res = await request('GET', target);
+    assert.ok([400, 404].includes(res.status), `${target} → ${res.status}`);
+  }
+});
+
+test('Symlinks in public/ und shared/ werden nicht verfolgt', () => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-static-'));
+  try {
+    const publicDir = path.join(dir, 'public');
+    const sharedDir = path.join(dir, 'shared');
+    fs.mkdirSync(publicDir);
+    fs.mkdirSync(sharedDir);
+    fs.writeFileSync(path.join(dir, 'geheim.js'), 'geheim');
+    fs.writeFileSync(path.join(publicDir, 'ok.js'), 'ok');
+    fs.symlinkSync(path.join(dir, 'geheim.js'), path.join(publicDir, 'link.js'));
+    fs.symlinkSync(dir, path.join(sharedDir, 'ordner'));
+    const roots = { publicDir, sharedDir };
+    assert.equal(resolveStatic('/ok.js', roots), path.join(publicDir, 'ok.js'));
+    assert.equal(resolveStatic('/link.js', roots), 'forbidden');
+    assert.equal(resolveStatic('/shared/ordner/geheim.js', roots), 'forbidden');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Andere Methoden als GET und HEAD ergeben 405 (Seiten)', async () => {

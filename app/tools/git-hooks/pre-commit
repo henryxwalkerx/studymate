@@ -1,8 +1,10 @@
 #!/bin/sh
 # Letztes Netz vor dem Commit: Echte Lerndaten, privates Material, Datenbanken und
 # Geheimnisse kommen nie ins Repository, auch nicht mit «git add -f».
+# Pfade ungequotet und nullgetrennt lesen, damit auch Namen mit Umlauten erkannt werden.
 # Eingeschaltet über: git config core.hooksPath app/tools/git-hooks
-blocked=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(data|local)/|^app/var/|(^|/)\.env|\.(db|db-shm|db-wal|sqlite)$' || true)
+blocked=$(git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR | tr '\0' '\n' \
+  | grep -E '^(data|local)/|^app/var/|(^|/)\.env|\.(db|db-shm|db-wal|db-journal|sqlite|sqlite3)$|-journal$' || true)
 if [ -n "$blocked" ]; then
   echo "Commit abgebrochen: Diese Dateien dürfen nicht ins Repository:" >&2
   echo "$blocked" | sed 's/^/  /' >&2

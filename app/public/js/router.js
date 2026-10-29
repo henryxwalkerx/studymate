@@ -1,7 +1,8 @@
-// Router für Pfad-URLs (History API). Interne Links werden abgefangen, Zurück und Vor
+// Router für Pfad-URLs (History API). Interne Seitenlinks werden abgefangen, Zurück und Vor
 // funktionieren. Nach einem Seitenwechsel bekommt die h1 den Fokus, damit Screenreader
 // die neue Seite ansagen. Der Server kennt dieselben Routen (shared/routes.js).
 import { matchRoute } from '../../shared/routes.js';
+import { html, renderHtml } from './html.js';
 import * as home from './views/home.js';
 import * as loginConfirm from './views/login-confirm.js';
 import * as login from './views/login.js';
@@ -17,6 +18,20 @@ import * as notFound from './views/not-found.js';
 /** @type {Record<string, View>} */
 const VIEWS = { home, login, loginConfirm };
 
+/** @type {(() => void) | void} */
+let cleanup;
+/** Zuletzt gezeichnete Seite (Pfad und Query); eine reine Sprungmarke zeichnet nicht neu */
+let shownPage = '';
+
+/** Pfad wie der Server ihn sieht (prozentkodierte Pfade wie /%6Cogin landen auf derselben Seite) */
+function currentPathname() {
+  try {
+    return decodeURIComponent(location.pathname);
+  } catch {
+    return location.pathname;
+  }
+}
+
 /** Markiert Links der Kopfzeile, die auf die aktuelle Seite zeigen (aria-current). */
 function markCurrentLinks() {
   for (const link of document.querySelectorAll('.topbar a[href]')) {
@@ -26,19 +41,31 @@ function markCurrentLinks() {
   }
 }
 
-/** @type {(() => void) | void} */
-let cleanup;
-
 /** @param {{ focus: boolean }} options */
 function showCurrent({ focus }) {
   const root = document.getElementById('app');
   if (!root) return;
-  if (typeof cleanup === 'function') cleanup();
+  const previousCleanup = cleanup;
+  cleanup = undefined;
+  if (typeof previousCleanup === 'function') previousCleanup();
+  shownPage = location.pathname + location.search;
 
-  const match = matchRoute(location.pathname);
+  const match = matchRoute(currentPathname());
   const view = match ? VIEWS[match.name] : notFound;
   document.title = view.title === 'StudyMate' ? 'StudyMate' : `${view.title} · StudyMate`;
-  cleanup = view.show(root, match?.params ?? {});
+  try {
+    cleanup = view.show(root, match?.params ?? {});
+  } catch (error) {
+    // Ein Fehler in einer Ansicht darf keine halbe Seite hinterlassen
+    console.error(error);
+    document.title = 'Something went wrong · StudyMate';
+    renderHtml(root, html`
+      <div class="page page-center">
+        <h1 class="display-title" tabindex="-1">Something went wrong.</h1>
+        <p class="lead">Reload the page and try again.</p>
+      </div>
+    `);
+  }
   markCurrentLinks();
 
   if (focus) {
@@ -48,11 +75,20 @@ function showCurrent({ focus }) {
   }
 }
 
-/** @param {string} path */
+/** @param {string} path Pfad mit Query und Sprungmarke */
 export function navigate(path) {
-  if (path === location.pathname + location.search) return;
-  history.pushState(null, '', path);
+  const target = new URL(path, location.origin);
+  if (target.pathname + target.search + target.hash === location.pathname + location.search + location.hash) return;
+  history.pushState(null, '', target.pathname + target.search + target.hash);
   showCurrent({ focus: true });
+}
+
+/**
+ * Nur Seiten der App abfangen: gleiche Origin, kein Dateiname, nicht /api/.
+ * @param {URL} url
+ */
+function isAppPage(url) {
+  return url.origin === location.origin && !/\.[a-z0-9]+$/i.test(url.pathname) && !url.pathname.startsWith('/api/');
 }
 
 export function startRouter() {
@@ -62,12 +98,16 @@ export function startRouter() {
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
     if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download')) return;
     const url = new URL(link.href);
-    if (url.origin !== location.origin) return;
+    if (!isAppPage(url)) return;
     // Sprungmarke auf derselben Seite: dem Browser überlassen
-    if (url.pathname === location.pathname && url.hash) return;
+    if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
     event.preventDefault();
-    navigate(url.pathname + url.search);
+    navigate(url.pathname + url.search + url.hash);
   });
-  window.addEventListener('popstate', () => showCurrent({ focus: true }));
+  window.addEventListener('popstate', () => {
+    // Nur die Sprungmarke hat sich geändert: Seite und Eingaben bleiben
+    if (location.pathname + location.search === shownPage) return;
+    showCurrent({ focus: true });
+  });
   showCurrent({ focus: false });
 }

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { migrate, openDatabase } from '../server/db.js';
+import { REAL_DATA_DIR, isInRealData } from '../server/protect-lernfluss.js';
 
 /** @type {import('../server/db.js').Migration[]} */
 const MIGRATIONS = [
@@ -58,8 +59,41 @@ test('Datei-Datenbank: Ordner wird angelegt, WAL ist an', () => {
   }
 });
 
-test('Im Lernfluss-Datenordner wird nie eine Datenbank angelegt', () => {
-  const lernflussData = path.resolve(import.meta.dirname, '..', '..', 'data');
-  assert.throws(() => openDatabase(path.join(lernflussData, 'studymate.db')), /Abbruch/);
-  assert.throws(() => openDatabase(path.join(lernflussData, 'x', '..', 'y.db')), /Abbruch/);
+// Der Schutz selbst wird nur als reine Funktion geprüft: Ein Test darf nie versuchen, im echten
+// Datenordner etwas anzulegen (bei einem kaputten Schutz entstünde dort sonst eine Datei).
+test('Schutz der Datenbank: Pfade im Lernfluss-Datenordner werden erkannt, auch über Symlink und ..', () => {
+  assert.equal(isInRealData(path.join(REAL_DATA_DIR, 'studymate.db')), true);
+  assert.equal(isInRealData(path.join(REAL_DATA_DIR, 'x', '..', 'y.db')), true);
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-db-link-'));
+  try {
+    if (fs.existsSync(REAL_DATA_DIR)) {
+      fs.mkdirSync(path.join(dir, 'tief'));
+      fs.symlinkSync(REAL_DATA_DIR, path.join(dir, 'tief', 'link'));
+      assert.equal(isInRealData(path.join(dir, 'tief', 'link', 'neu.db')), true);
+      assert.equal(isInRealData(path.join(dir, 'tief', 'link', 'x', '..', 'neu.db')), true);
+    }
+    assert.equal(isInRealData(path.join(dir, 'tief', 'normal.db')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('SQLite-URIs («file:…») werden abgelehnt, bevor etwas geöffnet wird', () => {
+  for (const uri of ['file:../data/x.db', 'FILE:/tmp/x.db', 'file:x.db?mode=memory']) {
+    assert.throws(() => openDatabase(uri), /SQLite-URIs/, uri);
+  }
+});
+
+test('Datei-Datenbank ist nur für dich lesbar (Ordner 0700, Datei 0600)', () => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-db-mode-'));
+  try {
+    const file = path.join(dir, 'neu', 'test.db');
+    const db = openDatabase(file);
+    db.exec('CREATE TABLE t (x INTEGER)');
+    db.close();
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

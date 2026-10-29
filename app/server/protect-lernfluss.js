@@ -1,7 +1,7 @@
 // Schutz der echten Lernfluss-Daten: Keine StudyMate-Datei und kein Werkzeug darf im
 // Datenordner von Lernfluss liegen oder auf die Lerndatei zeigen. macOS unterscheidet
-// Gross-/Kleinschreibung nicht, faltet Unicode und folgt Symlinks; deshalb vergleicht der
-// Schutz zusätzlich zum Pfadtext die Ordner und Dateien über Gerät und Inode.
+// Gross-/Kleinschreibung nicht, faltet Unicode und folgt Symlinks; deshalb löst der Schutz
+// den Pfad zuerst über realpath auf und vergleicht zusätzlich Gerät und Inode.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,21 +32,47 @@ function sameNode(a, b) {
 }
 
 /**
+ * Löst einen Pfad so weit wie möglich über realpath auf: den längsten existierenden Vorfahren
+ * (Symlinks und Schreibweise wie im Dateisystem), dahinter den noch nicht existierenden Rest.
+ * @param {string} file
+ */
+export function resolveReal(file) {
+  const target = path.resolve(file);
+  /** @type {string[]} */
+  const rest = [];
+  for (let current = target; ; current = path.dirname(current)) {
+    try {
+      return path.join(fs.realpathSync.native(current), ...rest.reverse());
+    } catch {
+      if (path.dirname(current) === current) return target;
+      rest.push(path.basename(current));
+    }
+  }
+}
+
+/**
+ * @param {string} candidate
+ * @param {string} directory
+ */
+function textuallyInside(candidate, directory) {
+  const relative = path.relative(directory.toLowerCase(), candidate.toLowerCase());
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/**
  * true, wenn der Pfad im Datenordner von Lernfluss liegt oder auf die echte Lerndatei zeigt.
  * @param {string} file
  */
 export function isInRealData(file) {
   const target = path.resolve(file);
-  // Pfadtext, ohne Rücksicht auf Gross-/Kleinschreibung
-  const relative = path.relative(REAL_DATA_DIR.toLowerCase(), target.toLowerCase());
-  const textuallyInside = relative === ''
-    || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-  if (textuallyInside) return true;
+  const resolved = resolveReal(target);
+  const realDataDir = resolveReal(REAL_DATA_DIR);
+  if (textuallyInside(target, REAL_DATA_DIR) || textuallyInside(resolved, realDataDir)) return true;
 
-  // Gerät und Inode: erkennt Symlinks, Hardlinks, andere Schreibweisen und Unicode-Varianten
+  // Gerät und Inode: erkennt Hardlinks und Unicode-Varianten, die realpath nicht vereinheitlicht
   const dataDir = statOrNull(REAL_DATA_DIR);
-  if (sameNode(statOrNull(target), statOrNull(REAL_DATA_FILE))) return true;
-  for (let current = target; ; current = path.dirname(current)) {
+  if (sameNode(statOrNull(resolved), statOrNull(REAL_DATA_FILE))) return true;
+  for (let current = resolved; ; current = path.dirname(current)) {
     if (sameNode(statOrNull(current), dataDir)) return true;
     if (path.dirname(current) === current) return false;
   }

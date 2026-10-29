@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 import { STUDYMATE_TEST_URL } from '../playwright.config.js';
 import { lastSignInLink } from './outbox.js';
 import {
-  axeViolations, collectPageErrors, screenshotPath, settle, smallTapTargets, tabThrough, widthsFor, widthsWithOverflow,
+  WCAG_TEXT_SPACING, axeViolations, collectPageErrors, overlappingElements, screenshotPath, settle, smallTapTargets,
+  tabThrough, unlabeledFields, widthsFor, widthsWithOverflow,
 } from './layout-checks.js';
 
 const PAGES = [
@@ -35,6 +36,8 @@ for (const target of PAGES) {
       const tab = await tabThrough(page);
       expect(tab.stops, 'erreichbare Elemente').toBeGreaterThan(0);
       expect(tab.invisible, 'Fokus ohne sichtbaren Rahmen').toEqual([]);
+      expect(await unlabeledFields(page), 'Felder ohne Beschriftung').toEqual([]);
+      expect(await overlappingElements(page), 'Überlappungen').toEqual([]);
       expect(errors, 'Konsolenfehler').toEqual([]);
     });
   }
@@ -160,4 +163,27 @@ test('Hell/Dunkel: Umschalter mit sichtbarem Text, Zustand bleibt nach dem Neula
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('button', { name: 'Dark mode' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+// WCAG 1.4.12: Mit grösseren Textabständen darf nichts überlappen oder seitlich scrollen.
+// Die Testseite braucht dafür einen Inline-Stil, den die CSP sonst verbietet.
+test.describe('Textabstände (WCAG 1.4.12)', () => {
+  test.use({ bypassCSP: true });
+
+  for (const target of PAGES) {
+    test(`«${target.name}»: keine Überlappung, keine Scrollleiste`, async ({ page }, testInfo) => {
+      await page.goto(`${STUDYMATE_TEST_URL}${target.path}`);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(target.heading);
+      await page.addStyleTag({ content: WCAG_TEXT_SPACING });
+      const widths = testInfo.project.name === 'phone' ? [320, 360, 375, 414, 420, 480] : [768, 1024, 1440];
+      /** @type {string[]} */
+      const problems = [];
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const overlap of await overlappingElements(page)) problems.push(`${width} px: ${overlap}`);
+      }
+      expect(problems, 'Überlappungen').toEqual([]);
+      expect(await widthsWithOverflow(page, widths), 'Scrollleiste').toEqual([]);
+    });
+  }
 });

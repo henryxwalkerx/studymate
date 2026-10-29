@@ -44,6 +44,8 @@
 
 .search-row .btn {
   min-height: 52px;
+  white-space: normal;
+  text-align: center;
 }
 
 .search-message {

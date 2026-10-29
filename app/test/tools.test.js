@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,5 +69,16 @@ test('Testdaten: zwei Sets mit festen, eindeutigen IDs und gültigen Stufen', ()
   for (const set of data.sets) {
     assert.equal(set.cards.length, 6);
     for (const stage of Object.values(set.progress)) assert.ok([0, 1, 2].includes(stage));
+  }
+});
+
+test('Manifest entspricht dem git-Tag lernfluss-1.0 (wenn git vorhanden ist)', (t) => {
+  const git = process.env.STUDYMATE_GIT ?? '/Library/Developer/CommandLineTools/usr/bin/git';
+  const lernflussDir = path.resolve(import.meta.dirname, '..', '..');
+  if (!fs.existsSync(git) || !fs.existsSync(path.join(lernflussDir, '.git'))) return t.skip('kein git');
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'tools', 'lernfluss-manifest.json'), 'utf8'));
+  for (const [rel, entry] of Object.entries(manifest.files)) {
+    const content = execFileSync(git, ['-C', lernflussDir, 'show', `lernfluss-1.0:${rel}`]);
+    assert.equal(createHash('sha256').update(content).digest('hex'), /** @type {{ sha256: string }} */ (entry).sha256, rel);
   }
 });

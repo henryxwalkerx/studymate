@@ -54,6 +54,9 @@
 .login-submit {
   width: 100%;
   margin-top: 16px;
+  /* Bei Zoom lieber umbrechen als abschneiden */
+  white-space: normal;
+  text-align: center;
 }
 
 .status-box {

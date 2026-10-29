@@ -6,12 +6,17 @@ import { startLernflussWithTestData, validateTestPort } from './lernfluss-test-s
 
 const port = validateTestPort(process.env.LERNFLUSS_TEST_PORT);
 const server = await startLernflussWithTestData(port);
+// Geschlossene Ausgabe (z. B. beim Abbruch von Playwright) darf das Aufräumen nicht verhindern
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
 server.child.stdout?.pipe(process.stdout);
 server.child.stderr?.pipe(process.stderr);
+process.on('exit', () => fs.rmSync(server.dir, { recursive: true, force: true }));
 
 const stop = () => server.child.kill('SIGTERM');
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
+process.on('SIGHUP', stop);
 // Stirbt Playwright ohne Abmeldung, hängt dieser Prozess an PID 1: dann aufräumen
 setInterval(() => {
   if (process.ppid === 1) stop();

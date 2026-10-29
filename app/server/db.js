@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { APP_DIR, assertOutsideRealData } from './protect-lernfluss.js';
+import { APP_DIR, assertOutsideRealData, resolveReal } from './protect-lernfluss.js';
 
 export const DEFAULT_DB_FILE = path.join(APP_DIR, 'var', 'studymate.db');
 
@@ -16,20 +16,37 @@ export const DEFAULT_DB_FILE = path.join(APP_DIR, 'var', 'studymate.db');
  */
 
 /**
- * Öffnet (oder erstellt) die Datenbank mit sicheren Grundeinstellungen.
+ * Öffnet (oder erstellt) die Datenbank mit sicheren Grundeinstellungen. Ordner und Datei sind
+ * nur für dich lesbar (0700/0600), weil sie Schuladressen und Lernstände enthalten.
  * @param {string} file Pfad oder ':memory:'
  * @returns {DatabaseSync}
  */
 export function openDatabase(file) {
-  if (file !== ':memory:') {
-    // Die StudyMate-Datenbank darf nie im Datenordner von Lernfluss liegen
-    assertOutsideRealData(file);
-    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  if (file === ':memory:') return configure(new DatabaseSync(':memory:'));
+  // SQLite deutet «file:…» als URI mit eigenen Regeln; nur gewöhnliche Pfade sind erlaubt
+  if (/^file:/i.test(file)) throw new Error(`Abbruch: SQLite-URIs sind nicht erlaubt (${file}).`);
+  // Geprüft wird der aufgelöste Pfad, und genau dieser geht an SQLite
+  const resolved = resolveReal(file);
+  assertOutsideRealData(resolved);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
+  const db = configure(new DatabaseSync(resolved));
+  db.exec('PRAGMA journal_mode = WAL');
+  for (const suffix of ['', '-wal', '-shm']) {
+    try {
+      fs.chmodSync(`${resolved}${suffix}`, 0o600);
+    } catch {
+      // -wal/-shm entstehen erst beim ersten Schreiben
+    }
   }
-  const db = new DatabaseSync(file);
+  return db;
+}
+
+/**
+ * @param {DatabaseSync} db
+ */
+function configure(db) {
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   return db;
 }
 
