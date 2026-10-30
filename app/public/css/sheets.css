@@ -155,6 +155,12 @@
   margin-top: 8px;
 }
 
+/* Lange Dateinamen ohne Leerzeichen dürfen umbrechen (sonst zu breit fürs Handy) */
+.sheet-confirm-text,
+.sheets-status {
+  overflow-wrap: anywhere;
+}
+
 .sheet-confirm .sheet-actions {
   margin: 8px 0 6px;
   gap: 8px;

@@ -97,6 +97,13 @@
   margin-bottom: 14px;
 }
 
+/* Herkunft («from your sheet · Dateiname»): ein Textstück, damit das Leerzeichen bleibt; lange
+   Namen brechen um */
+.chip-source > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .question-tags .chip {
   white-space: normal;
   overflow-wrap: anywhere;

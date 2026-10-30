@@ -25,6 +25,9 @@ export const SESSION_WINDOW_MS = 12 * 60 * 60_000;
 export const REVIEW_AFTER_MS = 7 * 24 * 60 * 60_000;
 /** Höchstens so viele Auffrischungen pro Runde, solange es neue oder vertraute Fragen gibt */
 export const REVIEW_SLOTS = 2;
+/** Fragen aus eigenen Arbeitsblättern machen höchstens diesen Anteil einer Runde aus (F10),
+ * solange es andere Fragen gibt */
+export const SHEET_SHARE = 0.3;
 
 export const STAGE_NEW = 0;
 export const STAGE_FAMILIAR = 1;

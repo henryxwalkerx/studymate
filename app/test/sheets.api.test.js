@@ -194,7 +194,9 @@ function pdfOfSize(size) {
   return content;
 }
 
-const SHEET_KEYS = ['createdAt', 'id', 'kind', 'name', 'size', 'status', 'version'];
+const SHEET_KEYS = ['createdAt', 'error', 'id', 'job', 'kind', 'matchedObjectives', 'name', 'originalDeleted', 'questionCount', 'size', 'status', 'version'];
+/** Felder eines Blatts, das noch nicht verarbeitet ist (ohne KI bleibt es so) */
+const UNPROCESSED = { error: null, matchedObjectives: null, questionCount: null, originalDeleted: false, job: null };
 
 /**
  * Lädt einen (grossen) Body ganz hoch und wartet, bis die Antwort da ist UND alles gesendet ist.
@@ -303,7 +305,7 @@ test('Ohne Session: 401 für Liste, Upload, Download (GET und HEAD) und Löschen
 });
 
 test('Fertig, wenn: PDF, DOCX, Handyfoto (JPEG) und Text lassen sich hochladen und stehen mit «received» in der Liste', async () => {
-  assert.deepEqual((await list(owner)).json, { sheets: [], version: 2 });
+  assert.deepEqual((await list(owner)).json, { sheets: [], version: 2, reading: false });
   const files = /** @type {Array<[string, Buffer, string]>} */ ([
     ['Arbeitsblatt 1.pdf', pdfBytes('Aufgabe 1'), 'pdf'],
     ['Übung Netzwerk.docx', docxBytes('Aufgabe 2'), 'docx'],
@@ -316,7 +318,7 @@ test('Fertig, wenn: PDF, DOCX, Handyfoto (JPEG) und Text lassen sich hochladen u
     const res = await upload(owner, name, content);
     assert.equal(res.status, 201, `${name}: ${res.text}`);
     assert.deepEqual(Object.keys(res.json.sheet).sort(), SHEET_KEYS);
-    assert.deepEqual({ ...res.json.sheet, id: '', createdAt: '' }, { id: '', name, kind, size: content.length, status: 'received', version: 2, createdAt: '' });
+    assert.deepEqual({ ...res.json.sheet, id: '', createdAt: '' }, { id: '', name, kind, size: content.length, status: 'received', version: 2, createdAt: '', ...UNPROCESSED });
     assert.match(res.json.sheet.id, /^[A-Za-z0-9_-]{22}$/);
     assert.notEqual(res.headers.connection, 'close', 'nach einem gelungenen Upload bleibt die Verbindung offen');
     assert.equal(res.headers['cache-control'], 'no-store');
@@ -326,7 +328,8 @@ test('Fertig, wenn: PDF, DOCX, Handyfoto (JPEG) und Text lassen sich hochladen u
   const res = await list(owner);
   assert.equal(res.status, 200);
   assert.equal(res.headers['cache-control'], 'no-store');
-  assert.deepEqual(Object.keys(res.json).sort(), ['sheets', 'version']);
+  assert.deepEqual(Object.keys(res.json).sort(), ['reading', 'sheets', 'version']);
+  assert.equal(res.json.reading, false, 'ohne KI liest dieser Server keine Blätter');
   assert.equal(res.json.version, 2, 'aktuelle Fassung von 901 laut Katalog');
   // Neueste zuerst; nur die Felder für die Anzeige (kein Hash, kein Pfad, keine Person)
   assert.deepEqual(res.json.sheets.map((/** @type {any} */ s) => [s.name, s.kind, s.status]),
@@ -613,7 +616,7 @@ test('Getrennte Konten: fremde IDs → 404 für Download und Löschen (wie unbek
   assert.ok(!otherList.includes(id));
   // Ein ganz neues Konto sieht nichts
   const third = await newAccount('sheets.third@stu.gbchur.ch');
-  assert.deepEqual((await list(third)).json, { sheets: [], version: 2 });
+  assert.deepEqual((await list(third)).json, { sheets: [], version: 2, reading: false });
 });
 
 test('Gäste: Liste und Upload → 403 account_required, Download und Löschen fremder IDs → 404', async () => {
@@ -882,6 +885,7 @@ test('Liste: Blätter älterer Modulfassungen stehen mit ihrer version drin, las
   assert.equal(res.json.version, 2);
   assert.deepEqual(res.json.sheets.at(-1), {
     id, name: 'Alte Fassung.pdf', kind: 'pdf', size: content.length, status: 'received', version: 1, createdAt: '2000-01-01T00:00:00.000Z',
+    ...UNPROCESSED,
   });
   assert.ok(res.json.sheets.some((/** @type {any} */ s) => s.version === 2));
   assert.equal((await list(owner, '904')).json.version, 1);

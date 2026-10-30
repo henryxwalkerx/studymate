@@ -51,6 +51,12 @@ export class SheetError extends Error {
  * @property {'received' | 'reading' | 'matching' | 'writing' | 'ready' | 'failed'} status
  * @property {number} version Modulversion, zu der das Blatt hochgeladen wurde
  * @property {string} createdAt
+ * @property {string | null} error Grund, wenn das Lesen gescheitert ist
+ * @property {number[] | null} matchedObjectives passende Handlungsziele (nach dem Zuordnen)
+ * @property {number | null} questionCount geschriebene Fragen
+ * @property {boolean} originalDeleted Original nach dem Lesen gelöscht (kein Download mehr)
+ * @property {{ status: string, error: string | null, nextAttemptAt: string | null } | null} job
+ *   Verarbeitung: neuester Job (wartet, läuft, fertig …) oder null, wenn es keinen gibt
  */
 
 /**
@@ -78,6 +84,11 @@ const toSummary = (row) => ({
   status: row.status,
   version: Number(row.module_version),
   createdAt: String(row.created_at),
+  error: row.error ?? null,
+  matchedObjectives: row.matched_objectives ? JSON.parse(String(row.matched_objectives)) : null,
+  questionCount: row.question_count === null || row.question_count === undefined ? null : Number(row.question_count),
+  originalDeleted: row.original_deleted === 1,
+  job: row.job_status ? { status: String(row.job_status), error: row.job_error ?? null, nextAttemptAt: row.job_next ?? null } : null,
 });
 
 /**
@@ -99,8 +110,10 @@ export function usedBytes(db, userId) {
  */
 export function listSheets(db, userId, number) {
   return db.prepare(`
-    SELECT * FROM sheet WHERE user_id = ? AND module_number = ?
-    ORDER BY created_at DESC, rowid DESC
+    SELECT s.*, j.status AS job_status, j.error AS job_error, j.next_attempt_at AS job_next FROM sheet s
+    LEFT JOIN job j ON j.id = (SELECT max(id) FROM job WHERE kind = 'sheet' AND target_key = 'sheet:' || s.id)
+    WHERE s.user_id = ? AND s.module_number = ?
+    ORDER BY s.created_at DESC, s.rowid DESC
   `).all(userId, number).map(toSummary);
 }
 
@@ -119,18 +132,62 @@ export function getSheet(db, uploadsDir, userId, id) {
 }
 
 /**
- * Löscht Datei und Eintrag. false, wenn es das Blatt (für diese Person) nicht gibt. Zuerst die
- * Datei: Scheitert das, bleibt alles, wie es war; ein Eintrag ohne Datei kann nicht entstehen.
+ * Löscht Datei, Eintrag, gelesenen Text und die Fragen des Blatts. false, wenn es das Blatt (für
+ * diese Person) nicht gibt. Zuerst die Datei: Scheitert das, bleibt alles, wie es war.
  * @param {DatabaseSync} db
  * @param {string} uploadsDir
  * @param {string} userId
  * @param {string} id
+ * @param {Date} [now]
  */
-export function deleteSheet(db, uploadsDir, userId, id) {
+export function deleteSheet(db, uploadsDir, userId, id, now = new Date()) {
   const sheet = getSheet(db, uploadsDir, userId, id);
   if (!sheet) return false;
   fs.rmSync(sheet.file, { force: true });
-  db.prepare('DELETE FROM sheet WHERE id = ? AND user_id = ?').run(id, userId);
+  const stamp = now.toISOString();
+  db.exec('BEGIN');
+  try {
+    // Fragen aus dem Blatt: Inhalt leeren und zurückziehen. Die Zeilen bleiben, damit Antworten und
+    // Fortschritt stimmen; offene Runden verlieren die noch unbeantworteten Einträge
+    const questionIds = db.prepare('SELECT id FROM question WHERE sheet_id = ? AND owner_user_id = ?').all(id, userId).map((row) => Number(row.id));
+    const ids = JSON.stringify(questionIds);
+    db.prepare(`
+      UPDATE question SET prompt = '', options = '[]', explanation = '', hint = NULL, retired_at = coalesce(retired_at, ?),
+        source_key = source_key || '#deleted' || id, sheet_id = NULL, updated_at = ?
+      WHERE id IN (SELECT value FROM json_each(?))
+    `).run(stamp, stamp, ids);
+    // Nur offene Runden (nicht beendet, nicht abgebrochen) verlieren ihre unbeantworteten Einträge
+    const rounds = db.prepare(`
+      SELECT DISTINCT ri.round_id FROM round_item ri JOIN practice_round r ON r.id = ri.round_id
+      WHERE r.finished_at IS NULL AND r.abandoned_at IS NULL AND ri.question_id IN (SELECT value FROM json_each(?))
+    `).all(ids).map((row) => String(row.round_id));
+    const removable = `
+      FROM round_item WHERE question_id IN (SELECT value FROM json_each(?))
+        AND round_id IN (SELECT value FROM json_each(?))
+        AND NOT EXISTS (SELECT 1 FROM answer a WHERE a.round_id = round_item.round_id AND a.position = round_item.position)`;
+    db.prepare(`INSERT OR IGNORE INTO round_item_removed (round_id, position) SELECT round_id, position ${removable}`)
+      .run(ids, JSON.stringify(rounds));
+    db.prepare(`DELETE ${removable}`).run(ids, JSON.stringify(rounds));
+    // Runden ohne offene Einträge: mit Antworten beendet, ohne Antworten gelöscht (wie beim Abbrechen)
+    for (const roundId of rounds) {
+      const open = db.prepare(`
+        SELECT 1 FROM round_item ri WHERE ri.round_id = ?
+          AND NOT EXISTS (SELECT 1 FROM answer a WHERE a.round_id = ri.round_id AND a.position = ri.position)
+      `).get(roundId);
+      if (open) continue;
+      const answered = db.prepare('SELECT 1 FROM answer WHERE round_id = ?').get(roundId);
+      if (answered) db.prepare('UPDATE practice_round SET finished_at = ? WHERE id = ?').run(stamp, roundId);
+      else db.prepare('DELETE FROM practice_round WHERE id = ?').run(roundId);
+    }
+    // Wartende Verarbeitung abbrechen; der gelesene Text verschwindet mit dem Blatt (CASCADE)
+    db.prepare("UPDATE job SET status = 'failed', error = 'deleted', updated_at = ? WHERE kind = 'sheet' AND target_key = ? AND status = 'queued'")
+      .run(stamp, `sheet:${id}`);
+    db.prepare('DELETE FROM sheet WHERE id = ? AND user_id = ?').run(id, userId);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return true;
 }
 
@@ -215,7 +272,10 @@ export async function receiveSheet(db, body, { uploadsDir, userId, number, versi
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?)
     `).run(id, userId, number, version, name, kind, size, sha256, createdAt);
     kept = true;
-    return { id, name, kind, size, status: 'received', version, createdAt };
+    return {
+      id, name, kind, size, status: 'received', version, createdAt,
+      error: null, matchedObjectives: null, questionCount: null, originalDeleted: false, job: null,
+    };
   } finally {
     if (!kept) fs.rmSync(file, { force: true });
   }

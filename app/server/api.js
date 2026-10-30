@@ -14,6 +14,7 @@ import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 import { SHEET_MIME, SheetError, deleteSheet, getSheet, listSheets, receiveSheet } from './sheets/store.js';
 import { aiUsable, exerciseStatus, startExercises } from './ai/exercises.js';
+import { enqueueSheet, requeueSheet } from './sheets/process.js';
 
 const MAX_JSON_BODY = 16 * 1024;
 const MODULE_PATH = /^\/api\/modules\/([1-9]\d{2})$/;
@@ -25,6 +26,7 @@ const ANSWERS_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/answers$/;
 const SHEETS_PATH = '/api/sheets';
 const SHEET_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})$/;
 const SHEET_FILE_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/file$/;
+const SHEET_READ_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/read$/;
 const EXERCISES_PATH = /^\/api\/modules\/([1-9]\d{2})\/exercises$/;
 const REPORT_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/report$/;
 /** So oft darf eine Person in 24 Stunden Aufgaben schreiben lassen (Quote pro Person) */
@@ -209,6 +211,11 @@ async function uploadSheet(app, req, res, userId, module) {
   uploading.add(userId);
   try {
     const sheet = await receiveSheet(app.db, req, { uploadsDir: app.uploadsDir, userId, ...module, name, kind, declaredSize });
+    // Lesen, zuordnen, Fragen schreiben: als Job, sobald die KI dafür bereitsteht
+    if (aiUsable(app.aiSettings)) {
+      enqueueSheet(app.db, { sheetId: sheet.id, userId });
+      app.jobs.kick();
+    }
     return sendJson(res, 201, { sheet });
   } catch (error) {
     if (error instanceof SheetError) {
@@ -275,7 +282,7 @@ export async function handleApi(app, req, res, url) {
         user: user && { isGuest: user.isGuest, email: user.email },
         mailDelivery: app.mailer.delivery,
         // Was dieser Server wirklich kann (die Startseite zeigt nur das an)
-        features: { exercises: aiUsable(app.aiSettings) },
+        features: { exercises: aiUsable(app.aiSettings), sheets: aiUsable(app.aiSettings) },
       });
     }
 
@@ -306,7 +313,7 @@ export async function handleApi(app, req, res, url) {
           objectives: module.objectives,
         },
         // Fragen zum Üben (ohne Inhalte): wie viele pro Handlungsziel
-        practice: module && entry ? questionCounts(app.db, { number, version: entry.version }) : null,
+        practice: module && entry ? questionCounts(app.db, { number, version: entry.version, userId: user?.id ?? null }) : null,
         canSave: Boolean(user),
         isGuest: Boolean(user?.isGuest),
         examDate,
@@ -464,7 +471,9 @@ export async function handleApi(app, req, res, url) {
       const { state, entry } = lookupModule(app, number);
       if (state !== 'ready' || !entry) return sendJson(res, 404, { error: 'module_not_ready' });
       const module = { number, version: entry.version };
-      if (isRead) return sendJson(res, 200, { sheets: listSheets(app.db, user.id, number), version: entry.version });
+      if (isRead) {
+        return sendJson(res, 200, { sheets: listSheets(app.db, user.id, number), version: entry.version, reading: aiUsable(app.aiSettings) });
+      }
       return await uploadSheet(app, req, res, user.id, module);
     }
 
@@ -476,7 +485,23 @@ export async function handleApi(app, req, res, url) {
       // Fremde, unbekannte und Gast-Anfragen sehen gleich aus
       const sheet = user.isGuest ? null : getSheet(app.db, app.uploadsDir, user.id, match[1]);
       if (!sheet) return sendJson(res, 404, { error: 'sheet_not_found' });
+      if (sheet.originalDeleted) return sendJson(res, 404, { error: 'original_deleted' });
       return sendSheetFile(req, res, sheet);
+    }
+
+    // Blatt lesen lassen: nach einem Fehler («Try again») oder wenn es vor der KI hochgeladen wurde
+    match = SHEET_READ_PATH.exec(url.pathname);
+    if (match) {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      await readJsonBody(req);
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const sheet = user.isGuest ? null : getSheet(app.db, app.uploadsDir, user.id, match[1]);
+      if (!sheet) return sendJson(res, 404, { error: 'sheet_not_found' });
+      if (!aiUsable(app.aiSettings)) return sendJson(res, 409, { error: 'reading_unavailable' });
+      if (!requeueSheet(app.db, { sheetId: sheet.id, userId: user.id })) return sendJson(res, 409, { error: 'not_retryable' });
+      app.jobs.kick();
+      return sendJson(res, 202, { ok: true });
     }
 
     match = SHEET_PATH.exec(url.pathname);

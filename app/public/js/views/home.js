@@ -44,6 +44,8 @@ export function show(root) {
         <ul class="feature-list">
           <li class="feature-card"><h3 class="feature-title">Built around your module</h3>
             <p>Exercises follow the official learning objectives, not random internet questions.</p></li>
+          <li class="feature-card" data-feature="sheets" hidden><h3 class="feature-title">Scan your own material</h3>
+            <p>Upload a worksheet and StudyMate reads it, then writes new questions from it.</p></li>
           <li class="feature-card"><h3 class="feature-title">Study on the way</h3>
             <p>Ten minutes on the train is enough for a full round of questions.</p></li>
         </ul>
@@ -97,9 +99,11 @@ async function showFeatures(root, signal) {
   try {
     const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin', signal });
     if (!res.ok) return;
-    const session = /** @type {{ features?: { exercises?: boolean } }} */ (await res.json());
+    const session = /** @type {{ features?: { exercises?: boolean, sheets?: boolean } }} */ (await res.json());
     const section = root.querySelector('.feature-cards');
     if (section instanceof HTMLElement && session.features?.exercises) section.hidden = false;
+    const sheets = root.querySelector('[data-feature="sheets"]');
+    if (sheets instanceof HTMLElement && session.features?.sheets) sheets.hidden = false;
   } catch {
     // Ohne Antwort bleiben die Karten weg
   }

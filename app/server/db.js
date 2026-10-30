@@ -46,6 +46,9 @@ export function openDatabase(file) {
  */
 function configure(db) {
   db.exec('PRAGMA foreign_keys = ON');
+  // Gelöschte Inhalte (z. B. Text und Fragen eines Arbeitsblatts) werden überschrieben, statt in
+  // freien Seiten der Datei liegen zu bleiben
+  db.exec('PRAGMA secure_delete = ON');
   db.exec('PRAGMA busy_timeout = 5000');
   return db;
 }

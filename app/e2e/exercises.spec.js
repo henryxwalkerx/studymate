@@ -295,7 +295,7 @@ test('Ohne KI: «isn\'t set up», kein Job, keine Karten auf der Startseite; Mel
   expect(starts, 'kein Start ohne KI').toEqual([]);
   expect(generateJobs(), 'kein Job').toBe(0);
   const session = await (await page.request.get(`${STUDYMATE_TEST_URL}/api/session`)).json();
-  expect(session.features).toEqual({ exercises: false });
+  expect(session.features).toEqual({ exercises: false, sheets: false });
 
   // Startseite ohne die Karten (sie behaupteten eine Funktion, die dieser Server nicht hat)
   const sessionLoaded = page.waitForResponse((res) => res.url().endsWith('/api/session'));
@@ -446,14 +446,15 @@ test('Mit KI, Konto: Nachschlagen startet das Schreiben, echte Zahlen, Teilergeb
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Mit KI: Startseite zeigt «Built around your module» und «Study on the way»', async ({ page }) => {
+test('Mit KI: Startseite zeigt «Built around your module», «Scan your own material» und «Study on the way»', async ({ page }) => {
   const errors = collectPageErrors(page);
   const session = await (await page.request.get(`${AI_URL}/api/session`)).json();
-  expect(session.features).toEqual({ exercises: true });
+  // Mit KI liest der Server auch Arbeitsblätter (Schritt 10, sheets-ai.spec.js)
+  expect(session.features).toEqual({ exercises: true, sheets: true });
   await page.goto(AI_URL);
   const cards = page.getByRole('region', { name: 'What StudyMate does' });
   await expect(cards).toBeVisible();
-  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['Built around your module', 'Study on the way']);
+  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['Built around your module', 'Scan your own material', 'Study on the way']);
   await expect(cards).toContainText('Exercises follow the official learning objectives, not random internet questions.');
   await expect(cards).toContainText('Ten minutes on the train is enough for a full round of questions.');
   expect(errors, 'Konsolenfehler').toEqual([]);

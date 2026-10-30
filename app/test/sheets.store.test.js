@@ -112,7 +112,10 @@ test('Empfang: Datei liegt unter <uploads>/<Person>/<zufällige ID>, Ordner 0700
   const now = new Date('2026-10-30T08:00:00.000Z');
   const sheet = await receive('user-a', content, { name: 'Blatt 1.pdf', now });
   assert.match(sheet.id, SHEET_ID);
-  assert.deepEqual(sheet, { id: sheet.id, name: 'Blatt 1.pdf', kind: 'pdf', size: content.length, status: 'received', version: 2, createdAt: now.toISOString() });
+  assert.deepEqual(sheet, {
+    id: sheet.id, name: 'Blatt 1.pdf', kind: 'pdf', size: content.length, status: 'received', version: 2, createdAt: now.toISOString(),
+    error: null, matchedObjectives: null, questionCount: null, originalDeleted: false, job: null,
+  });
 
   const file = path.join(uploadsDir, 'user-a', sheet.id);
   assert.deepEqual(fs.readFileSync(file), content);
@@ -253,7 +256,9 @@ test('Auflisten: alle Fassungen eines Moduls (mit version), nur eigene, neueste 
   const listed = listSheets(db, 'user-d', '901');
   // Original.pdf stammt aus dem Duplikat-Test (Zeitpunkt: jetzt)
   assert.deepEqual(listed.map((sheet) => [sheet.name, sheet.version]), [['neu.txt', 2], ['alt.jpg', 2], ['Alte Fassung.pdf', 1], ['Original.pdf', 2]]);
-  assert.deepEqual(Object.keys(listed[0]).sort(), ['createdAt', 'id', 'kind', 'name', 'size', 'status', 'version']);
+  assert.deepEqual(Object.keys(listed[0]).sort(), [
+    'createdAt', 'error', 'id', 'job', 'kind', 'matchedObjectives', 'name', 'originalDeleted', 'questionCount', 'size', 'status', 'version',
+  ]);
   assert.deepEqual(listSheets(db, 'user-d', '903').map((sheet) => [sheet.name, sheet.version]), [['x.txt', 1]]);
   assert.deepEqual(listSheets(db, 'user-d', '904'), []);
   assert.deepEqual(listSheets(db, 'user-a', '903'), []);

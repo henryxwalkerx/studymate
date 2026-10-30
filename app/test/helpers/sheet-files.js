@@ -44,50 +44,76 @@ export function exeBytes() {
 }
 
 /**
- * ZIP-Archiv mit unkomprimierten Einträgen. Mit zip64 steht das Inhaltsverzeichnis nur im
- * ZIP64-Ende (Record + Locator); das klassische Ende trägt die Platzhalter 0xFFFF/0xFFFFFFFF.
- * Aufbau am Schluss bei zip64 ohne Kommentar: … Record (56) | Locator (20) | Ende (22).
- * @param {Array<[string, string | Buffer]>} entries Name und Inhalt
- * @param {{ comment?: string, zip64?: boolean }} [options]
+ * @typedef {object} ZipEntryOptions
+ * @property {boolean} [deflate] komprimiert (Methode 8, wie Word es schreibt) statt «stored»
+ * @property {number} [declaredSize] entpackte Grösse im Inhaltsverzeichnis (gelogen bei einer Zip-Bombe)
  */
-export function zipBytes(entries, { comment = '', zip64 = false } = {}) {
+
+/**
+ * ZIP-Archiv, standardmässig mit unkomprimierten Einträgen. Mit zip64 steht das
+ * Inhaltsverzeichnis nur im ZIP64-Ende (Record + Locator); das klassische Ende trägt die
+ * Platzhalter 0xFFFF/0xFFFFFFFF. Aufbau am Schluss bei zip64 ohne Kommentar: … Record (56) |
+ * Locator (20) | Ende (22). Mit zip64Entries tragen auch die Einträge ihre Grössen und ihre Lage
+ * nur im ZIP64-Zusatzfeld (0x0001), wie bei Archiven über 4 GiB.
+ * @param {Array<[string, string | Buffer] | [string, string | Buffer, ZipEntryOptions]>} entries Name, Inhalt, Optionen
+ * @param {{ comment?: string, zip64?: boolean, zip64Entries?: boolean }} [options]
+ */
+export function zipBytes(entries, { comment = '', zip64 = false, zip64Entries = false } = {}) {
   /** @type {Buffer[]} */
   const locals = [];
   /** @type {Buffer[]} */
   const centrals = [];
   let offset = 0;
-  for (const [name, content] of entries) {
-    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+  for (const [name, content, entryOptions = {}] of entries) {
+    const raw = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const data = entryOptions.deflate ? zlib.deflateRawSync(raw) : raw;
+    const size = entryOptions.declaredSize ?? raw.length;
+    const method = entryOptions.deflate ? 8 : 0;
     const nameBytes = Buffer.from(name, 'utf8');
-    const crc = zlib.crc32(data);
+    const crc = zlib.crc32(raw);
+    // ZIP64-Zusatzfelder: lokal Grösse und komprimierte Grösse, im Verzeichnis dazu die Lage
+    const localExtra = Buffer.alloc(zip64Entries ? 20 : 0);
+    const centralExtra = Buffer.alloc(zip64Entries ? 28 : 0);
+    if (zip64Entries) {
+      localExtra.writeUInt16LE(0x0001, 0);
+      localExtra.writeUInt16LE(16, 2);
+      localExtra.writeBigUInt64LE(BigInt(size), 4);
+      localExtra.writeBigUInt64LE(BigInt(data.length), 12);
+      centralExtra.writeUInt16LE(0x0001, 0);
+      centralExtra.writeUInt16LE(24, 2);
+      centralExtra.writeBigUInt64LE(BigInt(size), 4);
+      centralExtra.writeBigUInt64LE(BigInt(data.length), 12);
+      centralExtra.writeBigUInt64LE(BigInt(offset), 20);
+    }
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4); // benötigte Version
+    local.writeUInt16LE(zip64Entries ? 45 : 20, 4); // benötigte Version
     local.writeUInt16LE(0x0800, 6); // Namen in UTF-8
-    local.writeUInt16LE(0, 8); // gespeichert, ohne Kompression
+    local.writeUInt16LE(method, 8);
     local.writeUInt16LE(0, 10); // Zeit
     local.writeUInt16LE(0x21, 12); // Datum 1980-01-01
     local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(data.length, 22);
+    local.writeUInt32LE(zip64Entries ? 0xffffffff : data.length, 18);
+    local.writeUInt32LE(zip64Entries ? 0xffffffff : size, 22);
     local.writeUInt16LE(nameBytes.length, 26);
-    local.writeUInt16LE(0, 28);
+    local.writeUInt16LE(localExtra.length, 28);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4); // erstellt mit
-    central.writeUInt16LE(20, 6); // benötigte Version
+    central.writeUInt16LE(zip64Entries ? 45 : 20, 4); // erstellt mit
+    central.writeUInt16LE(zip64Entries ? 45 : 20, 6); // benötigte Version
     central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(method, 10);
     central.writeUInt16LE(0, 12);
     central.writeUInt16LE(0x21, 14);
     central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(data.length, 24);
+    central.writeUInt32LE(zip64Entries ? 0xffffffff : data.length, 20);
+    central.writeUInt32LE(zip64Entries ? 0xffffffff : size, 24);
     central.writeUInt16LE(nameBytes.length, 28);
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBytes, data);
-    centrals.push(central, nameBytes);
-    offset += 30 + nameBytes.length + data.length;
+    central.writeUInt16LE(centralExtra.length, 30);
+    central.writeUInt32LE(zip64Entries ? 0xffffffff : offset, 42);
+    locals.push(local, nameBytes, localExtra, data);
+    centrals.push(central, nameBytes, centralExtra);
+    offset += 30 + nameBytes.length + localExtra.length + data.length;
   }
   const directory = Buffer.concat(centrals);
   const commentBytes = Buffer.from(comment, 'utf8');
@@ -124,18 +150,19 @@ const RELS = `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org
 /**
  * Kleinstes gültiges DOCX: Inhaltstypen, Beziehungen, Dokument mit einem Absatz.
  * @param {string} [text]
- * @param {{ comment?: string, zip64?: boolean }} [options]
+ * @param {{ comment?: string, zip64?: boolean, zip64Entries?: boolean, body?: string, document?: ZipEntryOptions }} [options]
+ *   body: eigenes XML im w:body statt eines Absatzes mit text; document: Optionen für word/document.xml
  */
-export function docxBytes(text = 'Arbeitsblatt', options = {}) {
+export function docxBytes(text = 'Arbeitsblatt', { body, document = {}, ...options } = {}) {
   return zipBytes([
     ['[Content_Types].xml', `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
       + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
       + '<Default Extension="xml" ContentType="application/xml"/>'
       + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-      + '</Types>'],
-    ['_rels/.rels', RELS],
+      + '</Types>', { deflate: document.deflate }],
+    ['_rels/.rels', RELS, { deflate: document.deflate }],
     ['word/document.xml', `${XML_HEAD}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`
-      + `<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`],
+      + `<w:body>${body ?? `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`}</w:body></w:document>`, document],
   ], options);
 }
 
@@ -151,4 +178,81 @@ export function xlsxLikeBytes() {
 /** Beliebiges ZIP (z. B. ein umbenanntes Archiv) */
 export function plainZipBytes() {
   return zipBytes([['notizen.txt', 'Nur ein Archiv']]);
+}
+
+/**
+ * PDF-Bombe: eine Seite, deren Inhaltsstrom (FlateDecode) nur ein paar hundert KB gross ist, sich
+ * aber auf megabytes MB Leerzeichen entpackt. Komprimiert wird gestückelt (wenig Speicher im Test).
+ * @param {number} megabytes
+ */
+export async function pdfBombBytes(megabytes) {
+  const deflate = zlib.createDeflate({ level: 9 });
+  /** @type {Buffer[]} */
+  const chunks = [];
+  deflate.on('data', (chunk) => chunks.push(chunk));
+  const ended = new Promise((resolve) => deflate.on('end', resolve));
+  const block = Buffer.alloc(1024 * 1024, 0x20);
+  for (let i = 0; i < megabytes; i++) {
+    if (!deflate.write(block)) await new Promise((resolve) => deflate.once('drain', resolve));
+  }
+  deflate.end();
+  await ended;
+  const data = Buffer.concat(chunks);
+  const objects = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
+    Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R >>'),
+    Buffer.concat([Buffer.from(`<< /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, Buffer.from('\nendstream')]),
+  ];
+  /** @type {Buffer[]} */
+  const parts = [Buffer.from('%PDF-1.4\n')];
+  /** @type {number[]} */
+  const offsets = [];
+  let length = parts[0].length;
+  objects.forEach((object, i) => {
+    offsets.push(length);
+    const part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`), object, Buffer.from('\nendobj\n')]);
+    parts.push(part);
+    length += part.length;
+  });
+  parts.push(Buffer.from(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`
+    + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`));
+  return Buffer.concat(parts);
+}
+
+/** @param {string} text Text als PDF-String (Klammern und Backslash maskiert, Latin-1 wie WinAnsi) */
+const pdfString = (text) => `(${text.replace(/[\\()]/g, (char) => `\\${char}`)})`;
+
+/**
+ * Echtes PDF mit Textebene (Helvetica, WinAnsi), wie ein Textverarbeitungsprogramm es schreibt:
+ * Katalog, Seitenbaum, Schrift, je Seite ein Inhaltsstrom, Querverweistabelle mit stimmenden
+ * Offsets. Eine leere Seite hat keinen Text (wie ein Scan, der nur aus Bildern besteht).
+ * @param {string[][]} pages Zeilen pro Seite
+ */
+export function textPdfBytes(pages) {
+  /** @type {string[]} */
+  const objects = [];
+  const pageIds = pages.map((_, i) => 4 + i * 2);
+  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`;
+  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  pages.forEach((lines, i) => {
+    const content = lines.length === 0 ? ''
+      : `BT /F1 12 Tf 14 TL 50 800 Td ${lines.map((line) => `${pdfString(line)} Tj T*`).join(' ')} ET`;
+    objects[pageIds[i]] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
+      + `/Resources << /Font << /F1 3 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
+    objects[pageIds[i] + 1] = `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`;
+  });
+  let pdf = '%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n';
+  /** @type {number[]} */
+  const offsets = [];
+  for (let id = 1; id < objects.length; id++) {
+    offsets[id] = Buffer.byteLength(pdf, 'latin1');
+    pdf += `${id} 0 obj\n${objects[id]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf, 'latin1');
+  pdf += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let id = 1; id < objects.length; id++) pdf += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
 }

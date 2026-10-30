@@ -32,6 +32,7 @@ const NUMBER_KEYS = ['1', '2', '3', '4'];
  * @property {string | null} hint
  * @property {{ number: number, text: string | null }} objective
  * @property {'dev' | 'ai' | 'sheet'} origin
+ * @property {string | null} [sheetName] Dateiname des Arbeitsblatts
  * @property {boolean} reviewed
  */
 
@@ -302,7 +303,7 @@ export function show(root, params) {
       <section class="question-card" aria-labelledby="question-title">
         <div class="question-tags" id="question-tags">
           <span class="chip chip-objective">Objective ${question.objective.number}</span>
-          <span class="chip">${question.origin === 'sheet' ? 'from your sheet' : 'from the module'}</span>
+          <span class="chip chip-source"><span>${question.origin === 'sheet' ? html`from your sheet${question.sheetName ? html` · <bdi>${question.sheetName}</bdi>` : ''}` : 'from the module'}</span></span>
           ${question.isRetry ? html`<span class="chip chip-again">Again</span>` : ''}
           ${question.isReview ? html`<span class="chip chip-review">Review</span>` : ''}
           ${question.origin === 'dev' && !question.reviewed ? html`<span class="chip">Development test question – not reviewed</span>` : ''}
@@ -510,6 +511,11 @@ export function show(root, params) {
   const handleUnsent = (outcome) => {
     if (outcome.status === 'conflict') {
       const round = /** @type {RoundView | null} */ (/** @type {unknown} */ (outcome.round));
+      if (round && !round.abandoned && outcome.error === 'item_removed') {
+        showNotice('This question was removed because its worksheet was deleted. Your round goes on without it.');
+        showRound(round, { focus: true });
+        return;
+      }
       if (round && !round.abandoned && (outcome.error === 'not_current' || outcome.error === 'round_finished')) {
         showNotice('This question was already answered, maybe in another tab. Here is where your round stands now.');
         showRound(round, { focus: true });

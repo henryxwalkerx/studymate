@@ -37,10 +37,11 @@ export const QuestionSetSchema = z.object({
  * @param {boolean} set.reviewed
  * @param {string} set.keyPrefix Schlüsselraum dieser Quelle, z. B. «dev:123-2»
  * @param {z.infer<typeof QuestionSetSchema>} set.data
+ * @param {{ userId: string, sheetId: string }} [set.owner] private Fragen aus einem Arbeitsblatt
  * @param {Date} [now]
  * @returns {{ saved: number, retired: number }}
  */
-export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = new Date()) {
+export function saveQuestions(db, { source, reviewed, keyPrefix, data, owner }, now = new Date()) {
   const parsed = QuestionSetSchema.parse(data);
   const objectives = new Set(db.prepare(`
     SELECT o.number FROM objective o JOIN module_version m ON m.id = o.module_version_id
@@ -58,8 +59,8 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
   const retireChanged = db.prepare("UPDATE question SET source_key = source_key || '#' || id, retired_at = ? WHERE id = ?");
   const upsert = db.prepare(`
     INSERT INTO question (source_key, source, reviewed, module_number, module_version, objective_number, language,
-      prompt, options, correct_option, explanation, hint, created_at, updated_at, retired_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+      prompt, options, correct_option, explanation, hint, created_at, updated_at, retired_at, owner_user_id, sheet_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
     ON CONFLICT (source_key) DO UPDATE SET
       reviewed = excluded.reviewed, objective_number = excluded.objective_number, language = excluded.language,
       prompt = excluded.prompt, options = excluded.options, correct_option = excluded.correct_option,
@@ -74,7 +75,7 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
       }
       upsert.run(`${keyPrefix}:${question.key}`, source, reviewed ? 1 : 0, parsed.module, parsed.version, question.objective,
         parsed.language, question.prompt, JSON.stringify(question.options), question.correct, question.explanation,
-        question.hint, stamp, stamp);
+        question.hint, stamp, stamp, owner?.userId ?? null, owner?.sheetId ?? null);
     }
     const keys = parsed.questions.map((question) => `${keyPrefix}:${question.key}`);
     const { changes } = db.prepare(`
@@ -101,6 +102,7 @@ export function saveQuestions(db, { source, reviewed, keyPrefix, data }, now = n
  * @property {'dev' | 'ai' | 'sheet'} source
  * @property {boolean} reviewed
  * @property {boolean} retired zurückgezogen: kommt in keine neue Runde und nicht mehr als Wiederholung
+ * @property {string | null} sheetId aus diesem Arbeitsblatt (private Frage)
  */
 
 /**
@@ -119,38 +121,41 @@ export function toQuestion(row) {
     source: /** @type {StoredQuestion['source']} */ (row.source),
     reviewed: row.reviewed === 1,
     retired: row.retired_at !== null && row.retired_at !== undefined,
+    sheetId: row.sheet_id === null || row.sheet_id === undefined ? null : String(row.sheet_id),
   };
 }
 
 /**
  * Aktive Fragen einer Modulfassung in einer Sprache (vorerst Deutsch wie die Handlungsziele),
- * optional nur eines Handlungsziels.
+ * optional nur eines Handlungsziels: die geteilten und die privaten dieser Person (aus ihren
+ * Arbeitsblättern). Ohne userId nur die geteilten.
  * @param {DatabaseSync} db
- * @param {{ number: string, version: number, objective?: number | null, language?: 'de' | 'en' }} module
+ * @param {{ number: string, version: number, objective?: number | null, language?: 'de' | 'en', userId?: string | null }} module
  * @returns {StoredQuestion[]}
  */
-export function activeQuestions(db, { number, version, objective = null, language = 'de' }) {
+export function activeQuestions(db, { number, version, objective = null, language = 'de', userId = null }) {
   return db.prepare(`
     SELECT * FROM question
     WHERE module_number = ? AND module_version = ? AND language = ? AND retired_at IS NULL
-      AND (? IS NULL OR objective_number = ?)
+      AND (? IS NULL OR objective_number = ?) AND (owner_user_id IS NULL OR owner_user_id = ?)
     ORDER BY id
-  `).all(number, version, language, objective, objective).map(toQuestion);
+  `).all(number, version, language, objective, objective, userId).map(toQuestion);
 }
 
 /**
  * Anzahl aktiver Fragen pro Handlungsziel. Das Dashboard bietet «Start practice» und «Practise»
  * nur an, wo es Fragen gibt.
  * @param {DatabaseSync} db
- * @param {{ number: string, version: number, language?: 'de' | 'en' }} module
+ * @param {{ number: string, version: number, language?: 'de' | 'en', userId?: string | null }} module
  * @returns {{ total: number, byObjective: Record<string, number> }}
  */
-export function questionCounts(db, { number, version, language = 'de' }) {
+export function questionCounts(db, { number, version, language = 'de', userId = null }) {
   const rows = db.prepare(`
     SELECT objective_number, count(*) AS n FROM question
     WHERE module_number = ? AND module_version = ? AND language = ? AND retired_at IS NULL
+      AND (owner_user_id IS NULL OR owner_user_id = ?)
     GROUP BY objective_number
-  `).all(number, version, language);
+  `).all(number, version, language, userId);
   return {
     total: rows.reduce((sum, row) => sum + Number(row.n), 0),
     byObjective: Object.fromEntries(rows.map((row) => [String(row.objective_number), Number(row.n)])),

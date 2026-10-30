@@ -26,7 +26,8 @@
  * - ok: angekommen und bewertet (200, auch wenn dieselbe clientId schon früher ankam). result und
  *   round wie vom Server (AnswerResult und RoundView in server/practice/rounds.js).
  * - conflict: 409, error z. B. not_current (schon beantwortet, etwa in einem anderen Tab),
- *   round_finished, round_abandoned oder client_id_reused; 'unknown', wenn der Body unlesbar ist.
+ *   round_finished, round_abandoned, item_removed (Frage eines gelöschten Arbeitsblatts) oder
+ *   client_id_reused; 'unknown', wenn der Body unlesbar ist.
  *   round ist der aktuelle Stand, wenn der Server ihn mitschickt, sonst null.
  * - gone: 404, die Runde gibt es (für diese Person) nicht. unauthorized: 401, niemand angemeldet.
  * - invalid: 400 oder ein anderer Fehler im Aufruf (403, 405, 413, 415 …).

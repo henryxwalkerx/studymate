@@ -118,7 +118,7 @@ test('Jeder Fremdschlüssel auf "user" löscht mit (sonst bliebe beim Verlassen 
   const references = referencesToUser();
   const names = references.map(({ table, column }) => `${table}.${column}`);
   for (const expected of ['session.userId', 'account.userId', 'user_module.user_id', 'practice_round.user_id', 'answer.user_id', 'question_state.user_id',
-    'sheet.user_id', 'report.user_id', 'job.requested_by']) {
+    'sheet.user_id', 'report.user_id', 'job.requested_by', 'question.owner_user_id']) {
     assert.ok(names.includes(expected), `${expected} fehlt: ${names.join(', ')}`);
   }
   for (const { table, column, onDelete } of references) assert.equal(onDelete, 'CASCADE', `${table}.${column}`);
@@ -224,4 +224,61 @@ test('Gast, der sich inzwischen angemeldet hat: Das Cookie gehört jetzt dem Kon
   assert.equal(res.status, 403);
   assert.equal(res.json?.code, 'USER_IS_NOT_ANONYMOUS');
   assert.deepEqual(rowsOf(accountId, roundsOf(accountId)), before);
+});
+
+test('Konto löschen mit Fragen aus Arbeitsblättern, Antworten, Ständen und Meldungen darauf: alles geht über die Fremdschlüssel mit', async () => {
+  const account = await newAccount('has.sheet.questions@stu.gbchur.ch');
+  const bystander = await newAccount('keeps.everything@stu.gbchur.ch');
+  const db = server.app.db;
+  // Blatt hochladen (ohne KI bleibt es «received») und private Fragen daraus speichern, wie es die Verarbeitung tut
+  const uploaded = await request(server.port, 'POST', '/api/sheets?module=901', {
+    headers: { Origin: server.origin, Cookie: account.cookie, 'Content-Type': 'application/octet-stream', 'X-Sheet-Name': 'Blatt.txt' },
+    body: `Blatt ${randomUUID()}`,
+  });
+  assert.equal(uploaded.status, 201, uploaded.text);
+  const sheetId = uploaded.json.sheet.id;
+  db.prepare('INSERT INTO sheet_text (sheet_id, text) VALUES (?, ?)').run(sheetId, 'gelesener Text');
+  saveQuestions(db, {
+    source: 'sheet', reviewed: false, keyPrefix: `sheet:${sheetId}`, owner: { userId: account.id, sheetId },
+    data: { ...QUESTIONS_901, questions: QUESTIONS_901.questions.map((question) => ({ ...question, key: `q${question.key}` })) },
+  });
+  const sheetQuestions = db.prepare('SELECT id FROM question WHERE owner_user_id = ?').all(account.id).map((row) => Number(row.id));
+  assert.equal(sheetQuestions.length, 12);
+  // Üben, bis eine Blatt-Frage beantwortet ist, und sie melden
+  const headers = sameOrigin(account.cookie);
+  let round = (await request(server.port, 'POST', '/api/practice/rounds', { headers, body: JSON.stringify({ module: '901' }) })).json.round;
+  let answeredSheet = false;
+  while (!answeredSheet && round.current) {
+    const res = await request(server.port, 'POST', `/api/practice/rounds/${round.id}/answers`, {
+      headers, body: JSON.stringify({ position: round.current.position, choice: 0, clientId: randomUUID() }),
+    });
+    assert.equal(res.status, 200, res.text);
+    if (res.json.result.origin === 'sheet') {
+      answeredSheet = true;
+      const reported = await request(server.port, 'POST', `/api/practice/rounds/${round.id}/report`, {
+        headers, body: JSON.stringify({ position: round.current.position, reason: 'unclear' }),
+      });
+      assert.equal(reported.status, 200, reported.text);
+    }
+    round = res.json.round;
+  }
+  assert.ok(answeredSheet, 'eine Blatt-Frage beantwortet');
+  await saveEverything(bystander.cookie);
+  const ids = JSON.stringify(sheetQuestions);
+  const onSheetQuestions = (/** @type {string} */ table) => Number(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE question_id IN (SELECT value FROM json_each(?))`).get(ids)?.n);
+  for (const table of ['answer', 'question_state', 'report', 'round_item']) assert.ok(onSheetQuestions(table) > 0, `${table} vorher leer`);
+  const rounds = roundsOf(account.id);
+  const bystanderBefore = rowsOf(bystander.id, roundsOf(bystander.id));
+  const shared = Number(db.prepare('SELECT count(*) AS n FROM question WHERE owner_user_id IS NULL').get()?.n);
+
+  // Konto löschen (wie Better Auth es tut: die Zeile in "user")
+  db.prepare('DELETE FROM "user" WHERE id = ?').run(account.id);
+
+  assert.deepEqual(Object.entries(rowsOf(account.id, rounds)).filter(([, n]) => n > 0), [], 'Zeilen des Kontos übrig');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM question WHERE id IN (SELECT value FROM json_each(?))').get(ids)?.n, 0, 'private Fragen weg');
+  for (const table of ['answer', 'question_state', 'report', 'round_item']) assert.equal(onSheetQuestions(table), 0, table);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM sheet_text WHERE sheet_id = ?').get(sheetId)?.n, 0);
+  assert.equal(Number(db.prepare('SELECT count(*) AS n FROM question WHERE owner_user_id IS NULL').get()?.n), shared, 'geteilte Fragen bleiben');
+  assert.deepEqual(rowsOf(bystander.id, roundsOf(bystander.id)), bystanderBefore, 'anderes Konto unverändert');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });

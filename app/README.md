@@ -73,7 +73,9 @@ StudyMate schreibt pro Handlungsziel 8 Übungsfragen auf Deutsch, einmal pro Mod
 - Nur mit Konto (Gäste laden nichts hoch). Erlaubt sind PDF, DOCX, Fotos und Text bis 20 MB; der Server erkennt den Typ am Inhalt, nicht nur an der Endung.
 - Fotos bringt der Browser vor dem Hochladen auf höchstens 2576 px und speichert sie als JPEG neu; dabei fallen EXIF- und GPS-Daten weg.
 - Die Dateien liegen privat in `var/uploads/<Konto>/` (nur für dich lesbar, nicht im Repository), höchstens 300 MB pro Konto. Herunterladen geht nur als Download, Löschen entfernt Eintrag und Datei.
-- Gelesen werden die Blätter noch nicht; das kommt mit Schritt 10. Die Liste sagt das bei jedem Blatt.
+- Ist die KI eingerichtet (Key, Zustimmung, Budget; siehe oben), liest StudyMate jedes Blatt: Text lokal in einem Kindprozess (höchstens 256 MB Speicher, 60 Sekunden; PDF über pdf.js ohne eval, DOCX mit Schutz vor Zip-Bomben), gescannte PDFs (bis 40 Seiten) und Fotos gehen als PDF bzw. Bild an die KI. Die KI ordnet das Blatt den Handlungszielen zu («passt zu keinem» ist erlaubt) und schreibt bis zu 12 Fragen.
+- Die Fragen sind privat, kommen mit «from your sheet · Dateiname» in die nächsten Runden (höchstens 30 % einer Runde) und zählen im Fortschritt mit. Nach dem Lesen löscht StudyMate das Original (F13, Standard); Text und Fragen bleiben, bis du das Blatt löschst. Höchstens 10 Blätter pro Person und Tag.
+- Ohne KI bleiben Blätter «received», und die Liste sagt ehrlich, dass das Lesen auf diesem Server nicht eingerichtet ist.
 
 ## Regeln
 

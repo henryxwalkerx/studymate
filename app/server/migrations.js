@@ -277,4 +277,36 @@ export const MIGRATIONS = [
       ) STRICT;
     `),
   },
+  {
+    version: 7,
+    name: 'Fragen aus Arbeitsblättern',
+    up: (db) => db.exec(`
+      -- Private Fragen aus einem Arbeitsblatt: nur für ihre Besitzerin oder ihren Besitzer.
+      -- NULL = geteilt (Entwicklungs- und KI-Fragen des Moduls)
+      ALTER TABLE question ADD COLUMN owner_user_id TEXT REFERENCES "user" (id) ON DELETE CASCADE;
+      ALTER TABLE question ADD COLUMN sheet_id TEXT REFERENCES sheet (id) ON DELETE SET NULL;
+      CREATE INDEX question_owner ON question (owner_user_id) WHERE owner_user_id IS NOT NULL;
+
+      -- Verarbeitung eines Blatts: Seiten, passende Handlungsziele (JSON), Zahl der Fragen; das
+      -- Original wird nach dem Lesen gelöscht (F13, Standard)
+      ALTER TABLE sheet ADD COLUMN page_count INTEGER;
+      ALTER TABLE sheet ADD COLUMN matched_objectives TEXT;
+      ALTER TABLE sheet ADD COLUMN question_count INTEGER;
+      ALTER TABLE sheet ADD COLUMN original_deleted INTEGER NOT NULL DEFAULT 0 CHECK (original_deleted IN (0, 1));
+
+      -- Gelesener Text eines Blatts; verschwindet mit dem Blatt
+      CREATE TABLE sheet_text (
+        sheet_id TEXT PRIMARY KEY REFERENCES sheet (id) ON DELETE CASCADE,
+        text TEXT NOT NULL
+      ) STRICT;
+
+      -- Einträge offener Runden, die mit einem gelöschten Blatt verschwanden: Eine späte Antwort
+      -- darauf bekommt eine ehrliche Meldung statt «schon beantwortet»
+      CREATE TABLE round_item_removed (
+        round_id TEXT NOT NULL REFERENCES practice_round (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (round_id, position)
+      ) STRICT;
+    `),
+  },
 ];

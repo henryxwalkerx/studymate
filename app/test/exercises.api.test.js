@@ -140,19 +140,19 @@ const report = (cookie, roundId, body, headers = jsonHeaders(cookie)) => request
   headers, body: typeof body === 'string' ? body : JSON.stringify(body),
 });
 
-test('Sitzung: features.exercises nur mit KI, ohne Notschalter und mit Zustimmung', async () => {
-  assert.deepEqual((await session('')).features, { exercises: true });
-  await withSettings({ ai: null }, async () => assert.deepEqual((await session('')).features, { exercises: false }));
-  await withSettings({ off: true }, async () => assert.deepEqual((await session('')).features, { exercises: false }));
-  await withSettings({ mbkConsent: false }, async () => assert.deepEqual((await session('')).features, { exercises: false }));
-  await withSettings({ dailyBudgetUsd: 0 }, async () => assert.deepEqual((await session('')).features, { exercises: false }));
-  await withSettings({ dailyBudgetUsd: 0.99 }, async () => assert.deepEqual((await session('')).features, { exercises: false }));
-  await withSettings({ dailyBudgetUsd: 1 }, async () => assert.deepEqual((await session('')).features, { exercises: true }));
+test('Sitzung: features.exercises und features.sheets nur mit KI, ohne Notschalter und mit Zustimmung', async () => {
+  assert.deepEqual((await session('')).features, { exercises: true, sheets: true });
+  await withSettings({ ai: null }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ off: true }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ mbkConsent: false }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ dailyBudgetUsd: 0 }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ dailyBudgetUsd: 0.99 }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ dailyBudgetUsd: 1 }, async () => assert.deepEqual((await session('')).features, { exercises: true, sheets: true }));
   // Der Testserver ohne Angaben hat keine KI und keine Zustimmung
   const plain = await startTestServer();
   try {
     const res = await request(plain.port, 'GET', '/api/session');
-    assert.deepEqual(res.json.features, { exercises: false });
+    assert.deepEqual(res.json.features, { exercises: false, sheets: false });
     assert.equal(plain.app.aiSettings.ai, null);
     assert.equal(plain.app.aiSettings.mbkConsent, false);
     assert.equal((await request(plain.port, 'GET', '/api/modules/901')).json.exercises.state, 'not_set_up');
@@ -179,7 +179,7 @@ test('Server ohne KI-Ersatz: Key, Zustimmung und Budget aus der Umgebung richten
     assert.deepEqual([app.aiSettings.off, app.aiSettings.mbkConsent, app.aiSettings.dailyBudgetUsd], [false, true, 1.5]);
     const address = app.server.address();
     const res = await request(typeof address === 'object' && address ? address.port : 0, 'GET', '/api/session');
-    assert.deepEqual(res.json.features, { exercises: true });
+    assert.deepEqual(res.json.features, { exercises: true, sheets: true });
     assert.equal(Number(app.db.prepare('SELECT count(*) AS n FROM job').get()?.n), 0);
   } finally {
     await new Promise((resolve) => {
@@ -308,7 +308,7 @@ test('Tagesbudget erschöpft: «waiting» mit retryAt um die nächste Mitternach
   server.app.db.prepare(`INSERT INTO generation (kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
     VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 0.5, 'ok', ?)`).run(new Date().toISOString());
   await withSettings({ dailyBudgetUsd: 1 }, async () => {
-    assert.deepEqual((await session(account)).features, { exercises: true });
+    assert.deepEqual((await session(account)).features, { exercises: true, sheets: true });
     const before = nextBudgetDay(new Date()).toISOString();
     assert.equal((await startExercises('915', account)).status, 202);
     await server.app.jobs.drain();

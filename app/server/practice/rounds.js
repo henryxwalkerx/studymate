@@ -7,7 +7,7 @@
 // dieselbe Frage nicht beide beantworten.
 import { randomBytes } from 'node:crypto';
 import {
-  ROUND_SIZE, SESSION_WINDOW_MS, STAGE_MASTERED, STAGE_NEW, nextStage, pickReviewQuestions, pickRoundQuestions,
+  ROUND_SIZE, SESSION_WINDOW_MS, SHEET_SHARE, STAGE_MASTERED, STAGE_NEW, nextStage, pickReviewQuestions, pickRoundQuestions,
   repeatsLater, shuffle, solutionJustSeen,
 } from '../../shared/practice-engine.js';
 import { activeQuestions, toQuestion } from './questions.js';
@@ -34,6 +34,7 @@ const OPTION_INDEXES = [0, 1, 2, 3];
  * @property {string | null} hint
  * @property {ObjectiveRef} objective
  * @property {'dev' | 'ai' | 'sheet'} origin
+ * @property {string | null} sheetName Dateiname des Arbeitsblatts («from your sheet · …»)
  * @property {boolean} reviewed
  */
 
@@ -111,6 +112,7 @@ function openQuestion(item, texts) {
     hint: question.hint,
     objective: { number: question.objective, text: texts.get(question.objective) ?? null },
     origin: question.source,
+    sheetName: item.sheet_name === null || item.sheet_name === undefined ? null : String(item.sheet_name),
     reviewed: question.reviewed,
   };
 }
@@ -123,8 +125,8 @@ function openQuestion(item, texts) {
  */
 export function roundView(db, round) {
   const items = db.prepare(`
-    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*
-    FROM round_item ri JOIN question q ON q.id = ri.question_id
+    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*, s.file_name AS sheet_name
+    FROM round_item ri JOIN question q ON q.id = ri.question_id LEFT JOIN sheet s ON s.id = q.sheet_id
     WHERE ri.round_id = ? ORDER BY ri.position
   `).all(round.id);
   const answers = new Map(db.prepare('SELECT * FROM answer WHERE round_id = ? ORDER BY position').all(round.id)
@@ -250,7 +252,7 @@ export function startRound(db, { userId, number, version, objective = null, rand
     return { round: roundView(db, same), resumed: true };
   }
 
-  const questions = activeQuestions(db, { number, version, objective });
+  const questions = activeQuestions(db, { number, version, objective, userId });
   if (questions.length === 0) return { round: null, reason: 'no_questions' };
   const ids = JSON.stringify(questions.map((question) => question.id));
   const states = new Map(db.prepare(`
@@ -269,12 +271,22 @@ export function startRound(db, { userId, number, version, objective = null, rand
     othersLeft: questions.some((question) => stageOf(question) !== STAGE_MASTERED),
     now,
   });
-  const learning = pickRoundQuestions(questions, {
-    stageOf,
-    missesOf: (question) => recentMisses.get(question.id) ?? 0,
-    size: ROUND_SIZE - review.length,
-    random,
-  });
+  const size = ROUND_SIZE - review.length;
+  /** @param {typeof questions} pool @param {number} n */
+  const pick = (pool, n) => pickRoundQuestions(pool, { stageOf, missesOf: (question) => recentMisses.get(question.id) ?? 0, size: n, random });
+  const sheetPool = questions.filter((question) => question.sheetId !== null);
+  let learning;
+  if (sheetPool.length === 0) {
+    learning = pick(questions, size);
+  } else {
+    // Blatt-Fragen höchstens SHEET_SHARE der ganzen Runde (Auffrischungen aus Blättern zählen mit);
+    // fehlen andere, füllen weitere Blatt-Fragen auf
+    const sheetReviews = review.filter((question) => question.sheetId !== null).length;
+    const sheetPick = pick(sheetPool, Math.max(0, Math.min(size, Math.ceil(ROUND_SIZE * SHEET_SHARE) - sheetReviews)));
+    const modulePick = pick(questions.filter((question) => question.sheetId === null), size - sheetPick.length);
+    const extra = pick(sheetPool.filter((question) => !sheetPick.includes(question)), size - sheetPick.length - modulePick.length);
+    learning = shuffle([...sheetPick, ...modulePick, ...extra], random);
+  }
   const reviewIds = new Set(review.map((question) => question.id));
   const picked = review.length > 0 ? shuffle([...learning, ...review], random) : learning;
   if (picked.length === 0) return { round: null, reason: 'all_mastered' };
@@ -323,10 +335,14 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
     return { status: 200, body: { result: resultAt(db, round, position), round: view } };
   }
   if (round.abandoned_at) return { status: 409, body: { error: 'round_abandoned', round: roundView(db, round) } };
-  if (round.finished_at) return { status: 409, body: { error: 'round_finished', round: roundView(db, round) } };
-
   const items = db.prepare('SELECT position, question_id, is_retry, option_order FROM round_item WHERE round_id = ? ORDER BY position')
     .all(roundId);
+  // Den Eintrag gibt es nicht mehr: Seine Frage kam aus einem Arbeitsblatt, das inzwischen gelöscht wurde
+  if (db.prepare('SELECT 1 FROM round_item_removed WHERE round_id = ? AND position = ?').get(roundId, position)) {
+    return { status: 409, body: { error: 'item_removed', round: roundView(db, round) } };
+  }
+  if (round.finished_at) return { status: 409, body: { error: 'round_finished', round: roundView(db, round) } };
+
   const answered = new Set(db.prepare('SELECT position FROM answer WHERE round_id = ?').all(roundId).map((row) => Number(row.position)));
   const index = items.findIndex((item) => !answered.has(Number(item.position)));
   // Schon beantwortet (z. B. in einem anderen Tab) oder nicht an der Reihe
@@ -379,8 +395,13 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
         stage = excluded.stage, familiar_round = excluded.familiar_round, misses = excluded.misses, updated_at = excluded.updated_at
     `).run(userId, question.id, after.stage, after.familiarRound, Number(state?.misses ?? 0) + (correct ? 0 : 1), stamp);
     if (repeat) {
+      // Hinter allen bisherigen Positionen, auch hinter entfernten (gelöschtes Blatt)
+      const last = Number(db.prepare(`
+        SELECT max(position) AS p FROM (
+          SELECT position FROM round_item WHERE round_id = ? UNION ALL SELECT position FROM round_item_removed WHERE round_id = ?)
+      `).get(roundId, roundId)?.p);
       db.prepare('INSERT INTO round_item (round_id, position, question_id, is_retry, option_order) VALUES (?, ?, ?, 1, ?)')
-        .run(roundId, Number(items[items.length - 1].position) + 1, question.id, JSON.stringify(shuffle(OPTION_INDEXES, random)));
+        .run(roundId, last + 1, question.id, JSON.stringify(shuffle(OPTION_INDEXES, random)));
     } else if (remainingAfter === 0) {
       db.prepare('UPDATE practice_round SET finished_at = ? WHERE id = ?').run(stamp, roundId);
     }
@@ -402,8 +423,8 @@ export function answerRound(db, { userId, roundId, position, choice, clientId, r
  */
 function resultAt(db, round, position) {
   const item = /** @type {Row} */ (db.prepare(`
-    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*
-    FROM round_item ri JOIN question q ON q.id = ri.question_id
+    SELECT ri.position, ri.is_retry, ri.is_review, ri.option_order, ri.question_id, q.*, s.file_name AS sheet_name
+    FROM round_item ri JOIN question q ON q.id = ri.question_id LEFT JOIN sheet s ON s.id = q.sheet_id
     WHERE ri.round_id = ? AND ri.position = ?
   `).get(round.id, position));
   const answer = /** @type {Row} */ (db.prepare('SELECT * FROM answer WHERE round_id = ? AND position = ?').get(round.id, position));

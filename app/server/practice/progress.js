@@ -52,19 +52,22 @@ import { STAGE_MASTERED } from '../../shared/practice-engine.js';
 export function moduleProgress(db, { userId, number, version, objectives, examDate, now = new Date() }) {
   const today = zurichDay(now);
 
-  // Aktive Fragen mit Stand und Erstellungszeit (wie questionCounts: nur Deutsch, nicht zurückgezogen)
+  // Aktive Fragen mit Stand und Erstellungszeit (wie questionCounts: nur Deutsch, nicht zurückgezogen,
+  // geteilte und die eigenen aus Arbeitsblättern)
   const questions = db.prepare(`
     SELECT q.id, q.source_key, q.objective_number, q.created_at, s.stage
     FROM question q LEFT JOIN question_state s ON s.question_id = q.id AND s.user_id = ?
     WHERE q.module_number = ? AND q.module_version = ? AND q.language = 'de' AND q.retired_at IS NULL
-  `).all(userId, number, version);
+      AND (q.owner_user_id IS NULL OR q.owner_user_id = ?)
+  `).all(userId, number, version, userId);
   // Ältere Fassungen geänderter Fragen: saveQuestions zieht sie zurück und hängt «#<id>» an den
   // Schlüssel. Ob die Person eine davon beantwortet hat, entscheidet zwischen «neu» und «geändert».
   const olderVersions = db.prepare(`
     SELECT q.source_key, EXISTS (SELECT 1 FROM answer a WHERE a.user_id = ? AND a.question_id = q.id) AS answered
     FROM question q
     WHERE q.module_number = ? AND q.module_version = ? AND q.retired_at IS NOT NULL AND instr(q.source_key, '#') > 0
-  `).all(userId, number, version).map((row) => ({ key: String(row.source_key), answered: row.answered === 1 }));
+      AND (q.owner_user_id IS NULL OR q.owner_user_id = ?)
+  `).all(userId, number, version, userId).map((row) => ({ key: String(row.source_key), answered: row.answered === 1 }));
   /** @param {string} key */
   const versionsOf = (key) => olderVersions.filter((older) => older.key.startsWith(`${key}#`));
 

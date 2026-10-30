@@ -21,6 +21,7 @@ import { MIGRATIONS } from './server/migrations.js';
 import { loadCatalog } from './server/modules/catalog.js';
 import { loadAuthSecret } from './server/secret.js';
 import { sweepOrphanFiles } from './server/sheets/store.js';
+import { sheetJobHandler } from './server/sheets/process.js';
 import { createAi } from './server/ai/client.js';
 import { closeInterruptedGenerations, exerciseJobHandler } from './server/ai/exercises.js';
 import { createJobRunner } from './server/ai/jobs.js';
@@ -331,7 +332,7 @@ export async function startServer(config, overrides = {}) {
   closeInterruptedGenerations(db);
   const jobs = createJobRunner({
     db,
-    handlers: { generate: exerciseJobHandler(db, aiSettings) },
+    handlers: { generate: exerciseJobHandler(db, aiSettings), sheet: sheetJobHandler(db, aiSettings, config.uploadsDir) },
     onError: (error, job) => console.error('Job', job.id, safeLogText(job.kind), safeLogText(error)),
   });
   if (overrides.startJobs !== false) jobs.start();

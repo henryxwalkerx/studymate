@@ -31,17 +31,90 @@ const uploadedDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 's
  * @property {'received' | 'reading' | 'matching' | 'writing' | 'ready' | 'failed'} status
  * @property {number} version Modulversion beim Hochladen
  * @property {string} createdAt
+ * @property {string | null} error
+ * @property {number[] | null} matchedObjectives
+ * @property {number | null} questionCount
+ * @property {boolean} originalDeleted
+ * @property {{ status: string, error: string | null, nextAttemptAt: string | null } | null} job
  */
 
-/** Ehrlicher Stand eines Blatts; bis Schritt 10 gibt es nur «received» */
-const STATUS_TEXT = {
-  received: "Received – reading isn't connected yet.",
-  reading: 'Reading your sheet…',
-  matching: 'Matching it to the learning objectives…',
-  writing: 'Writing questions…',
-  ready: 'Ready.',
-  failed: "Couldn't be read.",
+/** Fehler beim Lesen der Datei (lokal) */
+const READ_ERRORS = {
+  unreadable: "StudyMate couldn't read this file.",
+  empty: 'The file has no text StudyMate could read.',
+  too_long: 'The text is too long (over 200,000 characters).',
+  too_many_pages: 'The scanned PDF has more than 40 pages.',
+  timeout: 'Reading the file took too long.',
+  too_large: 'The file needs too much memory to read.',
 };
+
+/** Fehler beim Zuordnen und Fragen-Schreiben (KI) */
+const WRITE_ERRORS = {
+  refusal: 'The AI declined to write questions from this sheet.',
+  max_tokens: 'The questions came out incomplete.',
+  invalid_output: 'The questions came out incomplete.',
+  ai_unavailable: "The AI isn't available on this server.",
+  rejected: "The AI service didn't accept the request.",
+  rate_limited: "The AI service didn't respond in time.",
+  unavailable: "The AI service didn't respond in time.",
+  over_budget: 'Reading this sheet would cost more than the daily AI budget allows.',
+  module_missing: "The module description isn't available.",
+  internal: 'Something went wrong.',
+};
+
+/** Warum ein Blatt wartet (Pause eines Jobs) */
+const WAIT_REASONS = {
+  budget: "Waiting – today's AI budget is used up. StudyMate continues tomorrow.",
+  quota: "Waiting – you've reached the limit of 10 sheets a day. StudyMate continues tomorrow.",
+  rate_limited: 'Waiting – the AI service is busy. StudyMate tries again in a few minutes.',
+  unavailable: "Waiting – the AI service can't be reached. StudyMate tries again in a few minutes.",
+};
+
+/** Wird das Blatt gerade verarbeitet oder wartet es auf die Verarbeitung? */
+const busy = (/** @type {Sheet} */ sheet) => sheet.job?.status === 'queued' || sheet.job?.status === 'running';
+
+/**
+ * @param {number[]} numbers
+ */
+const objectivesText = (numbers) => (numbers.length === 1 ? `learning objective ${numbers[0]}`
+  : `learning objectives ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
+
+/**
+ * Ehrlicher Stand eines Blatts.
+ * @param {Sheet} sheet
+ * @param {{ reading: boolean, label: string, version: number }} context reading: Dieser Server
+ *   liest Blätter; version: aktuelle Modulversion
+ */
+function statusText(sheet, { reading, label, version }) {
+  // Pausiert (Budget, Quote, Ratenlimit): Grund statt des letzten Arbeitsschritts
+  if (sheet.job?.status === 'queued' && sheet.job.nextAttemptAt) {
+    const reason = WAIT_REASONS[/** @type {keyof typeof WAIT_REASONS} */ (sheet.job.error)];
+    if (reason) return reason;
+  }
+  switch (sheet.status) {
+    case 'received':
+      if (busy(sheet)) return 'Waiting to be read…';
+      return reading ? 'Received – not read yet.' : "Received – reading sheets isn't set up on this server.";
+    case 'reading': return 'Reading your sheet…';
+    case 'matching': return 'Matching it to the learning objectives…';
+    case 'writing': return 'Writing questions…';
+    case 'ready': {
+      if (!sheet.questionCount || !sheet.matchedObjectives?.length) {
+        return `Ready – this sheet doesn't match any learning objective of ${label}, so no questions were written.`;
+      }
+      const count = `${sheet.questionCount} ${sheet.questionCount === 1 ? 'question' : 'questions'}`;
+      return sheet.version === version
+        ? `Ready – ${count} for ${objectivesText(sheet.matchedObjectives)}. They come up in your next rounds.`
+        : `Ready – ${count}, written for an earlier version of ${label}, so they don't come up in rounds for the current version.`;
+    }
+    case 'failed': {
+      const code = /** @type {string} */ (sheet.error);
+      if (code in READ_ERRORS) return `Couldn't be read. ${READ_ERRORS[/** @type {keyof typeof READ_ERRORS} */ (code)]}`;
+      return `Questions couldn't be written. ${WRITE_ERRORS[/** @type {keyof typeof WRITE_ERRORS} */ (code)] ?? WRITE_ERRORS.internal}`;
+    }
+    default: return '';
+  }
+}
 
 /**
  * Meldung zu einer Ablehnung des Servers.
@@ -172,10 +245,10 @@ export function show(root, params) {
       }
       const listRes = await fetch(`/api/sheets?module=${number}`, { cache: 'no-store', signal });
       if (!listRes.ok) throw new Error(`Status ${listRes.status}`);
-      const { sheets, version } = /** @type {{ sheets: Sheet[], version: number }} */ (await listRes.json());
+      const { sheets, version, reading } = /** @type {{ sheets: Sheet[], version: number, reading: boolean }} */ (await listRes.json());
       status.textContent = '';
       renderHtml(lead, html`Upload worksheets for ${label} - <span lang="de">${titleText}</span>. Only you can see them.`);
-      showUploader({ body, status, alert, number, sheets, version, signal });
+      showUploader({ body, status, alert, number, label, sheets, version, reading: Boolean(reading), signal });
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
@@ -202,11 +275,13 @@ export function show(root, params) {
  * @param {HTMLElement} options.status Live-Region (role=status)
  * @param {HTMLElement} options.alert Live-Region (role=alert)
  * @param {string} options.number
+ * @param {string} options.label z. B. M123
  * @param {Sheet[]} options.sheets
  * @param {number} options.version aktuelle Modulversion (ältere Blätter bekommen einen Hinweis)
+ * @param {boolean} options.reading dieser Server liest Blätter (KI eingerichtet)
  * @param {AbortSignal} options.signal
  */
-function showUploader({ body, status, alert, number, sheets, version, signal }) {
+function showUploader({ body, status, alert, number, label, sheets, version, reading, signal }) {
   let list = [...sheets];
   /** @type {AbortController | null} */
   let upload = null;
@@ -222,8 +297,12 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
       <span class="drop-title">Choose a worksheet or drop it here</span>
       <span class="drop-hint" id="drop-hint">PDF, DOCX, a photo of a sheet, or plain text - max. ${LIMIT_TEXT}</span>
     </label>
-    <p class="sheets-note" id="sheets-note">StudyMate saves your sheets, but it can't read them yet. So for now, no questions are
-      written from them.</p>
+    ${reading
+      ? html`<p class="sheets-note" id="sheets-note">Your worksheet stays private. Its content (text and images) is sent to the
+          Claude API (Anthropic) to write questions. StudyMate deletes the original file once it's done with it; the text and
+          the questions stay until you delete the sheet.</p>`
+      : html`<p class="sheets-note" id="sheets-note">StudyMate saves your sheets, but it can't read them on this server yet. So for
+          now, no questions are written from them.</p>`}
     <div class="upload-progress" hidden>
       <p class="upload-name" tabindex="-1"></p>
       <progress class="practice-progress upload-bar" max="1" value="0" aria-hidden="true"></progress>
@@ -264,14 +343,17 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
               <span class="sheet-icon">${icons.file}</span>
               <div class="sheet-body">
                 <p class="sheet-name"><bdi>${sheet.name}</bdi></p>
-                <p class="sheet-meta">${SHEET_KIND_LABEL[sheet.kind]} · ${formatFileSize(sheet.size)} · uploaded ${uploadedDay.format(new Date(sheet.createdAt))}${sheet.version === version ? '' : ` · for an earlier version of ${moduleLabel(number)}`}</p>
-                <p class="sheet-state">${STATUS_TEXT[sheet.status]}</p>
+                <p class="sheet-meta">${SHEET_KIND_LABEL[sheet.kind]} · ${formatFileSize(sheet.size)} · uploaded ${uploadedDay.format(new Date(sheet.createdAt))}${sheet.version === version ? '' : ` · for an earlier version of ${moduleLabel(number)}`}${sheet.originalDeleted ? ' · original file deleted after reading' : ''}</p>
+                <p class="sheet-state">${statusText(sheet, { reading, label, version })}</p>
                 <div class="sheet-actions" ${sheet.id === confirming ? html`hidden` : ''}>
-                  <a class="text-link" href="${`/api/sheets/${sheet.id}/file`}" download>Download<span class="visually-hidden"> ${sheet.name}</span></a>
+                  ${reading && !busy(sheet) && (sheet.status === 'failed' || sheet.status === 'received')
+                    ? html`<button class="btn btn-secondary" type="button" data-action="read">${sheet.status === 'failed' ? 'Try again' : 'Read this sheet'}<span class="visually-hidden"> ${sheet.name}</span></button>`
+                    : ''}
+                  ${sheet.originalDeleted ? '' : html`<a class="text-link" href="${`/api/sheets/${sheet.id}/file`}" data-action="download" download>Download<span class="visually-hidden"> ${sheet.name}</span></a>`}
                   <button class="btn btn-ghost" type="button" data-action="delete">Delete<span class="visually-hidden"> ${sheet.name}</span></button>
                 </div>
                 <div class="sheet-confirm" ${sheet.id === confirming ? '' : html`hidden`}>
-                  <p class="sheet-confirm-text" tabindex="-1"><strong>Delete <bdi>${sheet.name}</bdi>?</strong> The file is removed from StudyMate.</p>
+                  <p class="sheet-confirm-text" tabindex="-1"><strong>Delete <bdi>${sheet.name}</bdi>?</strong> The file, its text and the questions from it are removed from StudyMate.</p>
                   <div class="sheet-actions">
                     <button class="btn btn-danger" type="button" data-action="confirm-delete">Delete sheet</button>
                     <button class="btn btn-secondary" type="button" data-action="cancel-delete">Cancel</button>
@@ -285,11 +367,50 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
       const target = focusedTarget === 'confirm-text'
         ? item?.querySelector('.sheet-confirm-text')
         : item?.querySelector(`[data-action="${CSS.escape(focusedTarget)}"]`);
+      const fallback = item?.querySelector('[data-action="delete"]');
       if (target instanceof HTMLElement) target.focus();
+      else if (fallback instanceof HTMLElement) fallback.focus();
       else listTitle.focus();
     }
   };
   renderList();
+
+  /** Solange ein Blatt in Arbeit ist: alle 2 Sekunden nachfragen (nicht im Hintergrund-Tab). Eine
+   * Antwort, die während einer eigenen Änderung (Hochladen, Löschen) unterwegs war, gilt nicht. */
+  let watching = false;
+  let changes = 0;
+  const watch = async () => {
+    if (watching) return;
+    watching = true;
+    try {
+      while (!signal.aborted && list.some(busy)) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 2_000);
+        });
+        if (signal.aborted || document.hidden) continue;
+        try {
+          const before = changes;
+          const res = await fetch(`/api/sheets?module=${number}`, { cache: 'no-store', signal });
+          // Abgemeldet oder Modul weg: nicht weiter nachfragen
+          if (res.status === 401 || res.status === 403 || res.status === 404) return;
+          if (!res.ok) continue;
+          const fresh = /** @type {{ sheets: Sheet[] }} */ (await res.json());
+          if (before !== changes) continue;
+          // Fertig oder gescheitert: kurz ansagen
+          const done = fresh.sheets.filter((sheet) => !busy(sheet) && list.some((old) => old.id === sheet.id && busy(old)));
+          const changed = JSON.stringify(fresh.sheets) !== JSON.stringify(list);
+          list = fresh.sheets;
+          if (changed) renderList();
+          if (done.length > 0) status.textContent = done.map((sheet) => `${sheet.name}: ${statusText(sheet, { reading, label, version })}`).join(' ');
+        } catch {
+          // nächster Versuch beim nächsten Takt
+        }
+      }
+    } finally {
+      watching = false;
+    }
+  };
+  void watch();
 
   /** @param {boolean} busy */
   const setBusy = (busy) => {
@@ -362,9 +483,13 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
         return;
       }
       if (result.status === 201) {
-        list = [result.body.sheet, ...list.filter((sheet) => sheet.id !== result.body.sheet.id)];
+        changes++;
+        // Mit KI wartet das neue Blatt gleich aufs Lesen (der Server hat den Job eingestellt)
+        const added = reading ? { ...result.body.sheet, job: { status: 'queued', error: null, nextAttemptAt: null } } : result.body.sheet;
+        list = [added, ...list.filter((sheet) => sheet.id !== result.body.sheet.id)];
         renderList();
-        status.textContent = `${file.name} is uploaded.`;
+        status.textContent = reading ? `${file.name} is uploaded. StudyMate is reading it now.` : `${file.name} is uploaded.`;
+        void watch();
         return;
       }
       status.textContent = '';
@@ -426,6 +551,28 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
     const sheet = list.find((entry) => entry.id === item.dataset.id);
     if (!sheet) return;
     switch (control.dataset.action) {
+      case 'read': {
+        if (control.getAttribute('aria-disabled') === 'true') return;
+        control.setAttribute('aria-disabled', 'true');
+        alert.textContent = '';
+        try {
+          const res = await fetch(`/api/sheets/${sheet.id}/read`, {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
+          });
+          if (!res.ok) throw new Error(`Status ${res.status}`);
+          changes++;
+          list = list.map((entry) => (entry.id === sheet.id
+            ? { ...entry, status: 'received', error: null, job: { status: 'queued', error: null, nextAttemptAt: null } } : entry));
+          renderList();
+          status.textContent = `StudyMate is reading ${sheet.name} now.`;
+          void watch();
+        } catch {
+          if (signal.aborted) return;
+          control.removeAttribute('aria-disabled');
+          alert.textContent = `${sheet.name} couldn't be sent for reading. Reload the page and try again.`;
+        }
+        break;
+      }
       case 'delete':
         confirming = sheet.id;
         actions.hidden = true;
@@ -446,6 +593,7 @@ function showUploader({ body, status, alert, number, sheets, version, signal }) 
           const res = await fetch(`/api/sheets/${sheet.id}`, { method: 'DELETE', credentials: 'same-origin', signal });
           // 404: schon weg (z. B. in einem anderen Tab gelöscht); das Ziel ist erreicht
           if (!res.ok && res.status !== 404) throw new Error(`Status ${res.status}`);
+          changes++;
           list = list.filter((entry) => entry.id !== sheet.id);
           confirming = null;
           listTitle.focus();

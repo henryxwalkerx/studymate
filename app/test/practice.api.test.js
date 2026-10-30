@@ -78,10 +78,13 @@ test('Runde starten: 10 Fragen, gemischte Optionen, keine Lösung und keine Erkl
   assert.equal(round.answered, 0);
   assert.equal(round.finished, false);
   assert.equal(round.last, null);
-  assert.deepEqual(Object.keys(round.current).sort(), ['hint', 'isRetry', 'isReview', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed']);
+  assert.deepEqual(Object.keys(round.current).sort(), [
+    'hint', 'isRetry', 'isReview', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed', 'sheetName',
+  ]);
   assert.equal(round.current.position, 0);
   assert.equal(round.current.options.length, 4);
   assert.equal(round.current.origin, 'dev');
+  assert.equal(round.current.sheetName, null, 'keine Frage aus einem Arbeitsblatt');
   assert.equal(round.current.reviewed, false);
   assert.equal(typeof round.current.objective.text, 'string');
   // Nur die Zahl richtiger Antworten der Runde, keine Lösung, keine Erklärung
