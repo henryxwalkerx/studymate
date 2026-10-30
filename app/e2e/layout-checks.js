@@ -195,21 +195,29 @@ export async function widthsWithOverflow(page, widths) {
  */
 
 /**
- * Listet sichtbare Bedienelemente, deren Fläche kleiner als 44 × 44 px ist.
+ * Listet sichtbare Bedienelemente, deren Fläche kleiner als 44 × 44 px ist. Optionsfelder und
+ * Kästchen in einem <label> zählen mit der ganzen Beschriftung: Ein Tipp darauf wählt sie aus.
+ * Der Inhalt eines geschlossenen <details> ist nicht zu sehen (Chromium gibt ihm trotzdem Masse).
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<SmallTarget[]>}
  */
 export async function smallTapTargets(page) {
   return page.evaluate(() => {
     const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [tabindex]:not([tabindex="-1"])';
+    /** @param {Element} el */
+    const inClosedDetails = (el) => {
+      const details = el.closest('details');
+      return details !== null && !details.open && !el.closest('summary');
+    };
     return [...document.querySelectorAll(selector)]
       .filter((el) => {
         const style = getComputedStyle(el);
         const rect = el.getBoundingClientRect();
-        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
+        return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0 && !inClosedDetails(el);
       })
       .map((el) => {
-        const rect = el.getBoundingClientRect();
+        const wrappingLabel = el instanceof HTMLInputElement && ['radio', 'checkbox'].includes(el.type) ? el.closest('label') : null;
+        const rect = (wrappingLabel ?? el).getBoundingClientRect();
         const label = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
         return { element: `${el.tagName.toLowerCase()} «${label}»`, width: Math.round(rect.width), height: Math.round(rect.height) };
       })

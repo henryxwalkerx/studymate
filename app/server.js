@@ -21,6 +21,9 @@ import { MIGRATIONS } from './server/migrations.js';
 import { loadCatalog } from './server/modules/catalog.js';
 import { loadAuthSecret } from './server/secret.js';
 import { sweepOrphanFiles } from './server/sheets/store.js';
+import { createAi } from './server/ai/client.js';
+import { closeInterruptedGenerations, exerciseJobHandler } from './server/ai/exercises.js';
+import { createJobRunner } from './server/ai/jobs.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
@@ -156,6 +159,8 @@ function sendFile(req, res, file) {
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./server/modules/catalog.js').Catalog} catalog
  * @property {string} uploadsDir Ablage der Arbeitsblätter
+ * @property {import('./server/ai/exercises.js').AiSettings} aiSettings KI: Client (oder null), Schalter, Budget
+ * @property {{ kick: () => void }} jobs Runner der langen Arbeiten (neuer Job: gleich anfangen)
  * @property {() => number} [random] Zufall fürs Üben (Auswahl, Mischen); nur Tests und Demo setzen ihn
  */
 
@@ -272,10 +277,14 @@ function listen(server, port, host) {
 }
 
 /**
- * Startet StudyMate: Datenbank, Anmeldung, HTTP-Server.
+ * Startet StudyMate: Datenbank, Anmeldung, HTTP-Server, Runner für KI-Jobs.
  * @param {import('./server/config.js').Config} config
- * @param {{ mailer?: import('./server/mailer.js').Mailer, random?: () => number, authClassLimit?: number }} [overrides]
- *   für Tests und Demo; authClassLimit nur für die Browser-Prüfung (alle Tests von einer IP)
+ * @param {{ mailer?: import('./server/mailer.js').Mailer, random?: () => number, authClassLimit?: number,
+ *   ai?: import('./server/ai/client.js').Ai | null, aiSettings?: Partial<import('./server/ai/exercises.js').AiSettings>,
+ *   startJobs?: boolean }} [overrides]
+ *   für Tests und Demo; authClassLimit nur für die Browser-Prüfung (alle Tests von einer IP); ai: ein
+ *   KI-Ersatz mit aufgezeichneten Antworten; startJobs false: kein Takt und keine Wiederaufnahme beim
+ *   Start, Jobs laufen nur über kick() oder drain() (Tests)
  */
 export async function startServer(config, overrides = {}) {
   const mailer = overrides.mailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
@@ -309,9 +318,26 @@ export async function startServer(config, overrides = {}) {
   if (catalog.size === 0) {
     console.warn(`Kein Modulkatalog unter ${config.catalogFile}: Module lassen sich nicht nachschlagen. Zuerst: node tools/build-catalog.js`);
   }
+  // KI nur mit Key (oder einem Ersatz in Tests); ohne sagt die Oberfläche das ehrlich
+  /** @type {import('./server/ai/exercises.js').AiSettings} */
+  const aiSettings = {
+    ai: overrides.ai !== undefined ? overrides.ai : (config.aiApiKey ? createAi({ apiKey: config.aiApiKey }) : null),
+    off: config.aiOff,
+    mbkConsent: config.mbkAiConsent,
+    dailyBudgetUsd: config.aiDailyBudgetUsd,
+    ...overrides.aiSettings,
+  };
+  // Reservierungen eines abgestürzten Laufs abschliessen (Kosten bleiben, sicher ist sicher)
+  closeInterruptedGenerations(db);
+  const jobs = createJobRunner({
+    db,
+    handlers: { generate: exerciseJobHandler(db, aiSettings) },
+    onError: (error, job) => console.error('Job', job.id, safeLogText(job.kind), safeLogText(error)),
+  });
+  if (overrides.startJobs !== false) jobs.start();
   handler = createRequestHandler({
     auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog,
-    uploadsDir: config.uploadsDir, random: overrides.random,
+    uploadsDir: config.uploadsDir, aiSettings, jobs, random: overrides.random,
   });
 
   const cleanup = () => {
@@ -323,9 +349,9 @@ export async function startServer(config, overrides = {}) {
   cleanupTimer.unref();
   server.on('close', () => {
     clearInterval(cleanupTimer);
-    db.close();
+    void jobs.stop().finally(() => db.close());
   });
-  return { server, origin, db, auth };
+  return { server, origin, db, auth, jobs, aiSettings };
 }
 
 async function main() {

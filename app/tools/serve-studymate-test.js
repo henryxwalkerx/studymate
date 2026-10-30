@@ -20,6 +20,8 @@ const config = readConfig({
   STUDYMATE_DB: path.join(E2E_DIR, 'studymate.db'),
   STUDYMATE_DEV_OUTBOX: path.join(E2E_DIR, 'outbox.jsonl'),
   BETTER_AUTH_SECRET: 'e2e-secret-only-for-automated-browser-tests-0123',
+  // Die Browser-Prüfung ruft nie die echte KI auf, auch wenn im Terminal ein Key gesetzt ist
+  ANTHROPIC_API_KEY: '',
   // Synthetischer Katalog: 901 vorbereitet, 902 ohne Beschreibung, 903 ausserhalb des Pilots
   STUDYMATE_CATALOG: path.resolve(import.meta.dirname, '..', 'test', 'fixtures', 'catalog.json'),
 });

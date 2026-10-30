@@ -386,7 +386,7 @@ test('Migration 5: Tabelle sheet mit Regeln für Art, Status, Grösse, Modul und
   const m = openDatabase(':memory:');
   m.exec('CREATE TABLE "user" (id TEXT PRIMARY KEY)');
   migrate(m, MIGRATIONS.slice(0, 4));
-  assert.deepEqual(migrate(m, MIGRATIONS), [5]);
+  assert.deepEqual(migrate(m, MIGRATIONS.slice(0, 5)), [5]);
   m.exec(`INSERT INTO "user" (id) VALUES ('u'), ('v')`);
   const insert = m.prepare(`INSERT INTO sheet (id, user_id, module_number, module_version, file_name, kind, size, sha256, status, created_at)
     VALUES (?, ?, ?, ?, 'a.pdf', ?, ?, ?, ?, 't')`);

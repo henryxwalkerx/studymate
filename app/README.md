@@ -53,6 +53,21 @@ Der Fortschritt kommt ganz aus dem Antwortprotokoll; die Regeln stehen in `share
 - Tage in Folge: Tage mit mindestens einer Antwort, über alle Module, Kalender Europe/Zurich. Ohne Antwort heute zählt die Serie bis gestern.
 - Alle Prozente sind abgerundet.
 
+## KI-Aufgaben (Claude API)
+
+StudyMate schreibt pro Handlungsziel 8 Übungsfragen auf Deutsch, einmal pro Modulversion und geteilt für alle (F2), mit `claude-opus-5-5` (effort medium) über das offizielle SDK `@anthropic-ai/sdk`. Lehnt das Modell aus Sicherheitsgründen ab, versucht es die API serverseitig mit einem anderen Modell (`fallbacks: "default"`). Fragen der KI sind beim Üben gekennzeichnet («Written by AI – not reviewed»); «Report a problem» speichert eine Meldung.
+
+| Umgebungsvariable | Bedeutung |
+|---|---|
+| `ANTHROPIC_API_KEY` | Ohne Key steht auf dem Dashboard «Exercise writing isn't set up on this server». |
+| `STUDYMATE_MBK_AI_CONSENT=yes` | Erst setzen, wenn die schriftliche Zustimmung von ICT-Berufsbildung Schweiz vorliegt: Ohne sie gehen keine Modulinhalte an die KI. |
+| `STUDYMATE_AI_DAILY_BUDGET_USD` | Tagesbudget für alle KI-Aufrufe (Tag in Zürich), Standard 5, mindestens 1. Jeder Aufruf reserviert vorab die höchstmöglichen Kosten; ist das Budget aufgebraucht, geht es am nächsten Tag weiter. |
+| `STUDYMATE_AI_OFF=1` | Notschalter: keine neuen KI-Aufrufe. |
+
+- Jeder Aufruf steht in der Tabelle `generation` (Modell, effort, Prompt-Version, Tokens, geschätzte Kosten; keine Inhalte).
+- Die Arbeit läuft als Job: höchstens zwei Aufrufe gleichzeitig, ein Job pro Modulversion, Wiederaufnahme nach einem Neustart, Wartezeit bei Ratenlimits. Pro Person dürfen höchstens 5 Module am Tag neu geschrieben werden.
+- Gäste starten keine KI-Erzeugung (F8), üben aber, was schon geschrieben ist.
+
 ## Arbeitsblätter
 
 - Nur mit Konto (Gäste laden nichts hoch). Erlaubt sind PDF, DOCX, Fotos und Text bis 20 MB; der Server erkennt den Typ am Inhalt, nicht nur an der Endung.

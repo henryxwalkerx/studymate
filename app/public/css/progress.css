@@ -130,6 +130,11 @@
   hyphens: manual;
 }
 
+/* Nur der Chip («No questions yet»), nicht über die ganze Breite */
+.objective-progress > .status-chip {
+  justify-self: start;
+}
+
 .objective-figures {
   display: flex;
   flex-wrap: wrap;

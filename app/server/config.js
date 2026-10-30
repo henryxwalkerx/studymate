@@ -19,7 +19,20 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
  * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
  * @property {string} catalogFile lokaler Modulkatalog (bleibt bis zur Zustimmung in ../local/)
+ * @property {string | undefined} aiApiKey Claude API (ANTHROPIC_API_KEY); ohne Key keine KI
+ * @property {boolean} aiOff Notschalter «KI aus» (STUDYMATE_AI_OFF=1)
+ * @property {boolean} mbkAiConsent schriftliche Zustimmung von ICT-Berufsbildung zur KI-Verarbeitung
+ *   der Modulbeschreibungen liegt vor (STUDYMATE_MBK_AI_CONSENT=yes)
+ * @property {number} aiDailyBudgetUsd Tagesbudget für alle KI-Aufrufe (STUDYMATE_AI_DAILY_BUDGET_USD, Standard 5)
  */
+
+/** @param {string | undefined} value */
+function readBudget(value) {
+  if (value === undefined || value === '') return 5;
+  const budget = Number(value);
+  if (!Number.isFinite(budget) || budget < 0) throw new Error(`STUDYMATE_AI_DAILY_BUDGET_USD ist kein gültiger Betrag: ${value}`);
+  return budget;
+}
 
 /**
  * Liest die Einstellungen und prüft sie.
@@ -50,5 +63,9 @@ export function readConfig(env) {
     authSecret: env.BETTER_AUTH_SECRET,
     devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,
     catalogFile: path.resolve(env.STUDYMATE_CATALOG ?? path.join(LERNFLUSS_DIR, 'local', 'mbk', 'katalog-inf-2021.json')),
+    aiApiKey: env.ANTHROPIC_API_KEY || undefined,
+    aiOff: env.STUDYMATE_AI_OFF === '1',
+    mbkAiConsent: env.STUDYMATE_MBK_AI_CONSENT === 'yes',
+    aiDailyBudgetUsd: readBudget(env.STUDYMATE_AI_DAILY_BUDGET_USD),
   };
 }

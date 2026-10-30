@@ -190,3 +190,12 @@
     padding: 24px;
   }
 }
+
+/* KI-Aufgaben: Zustand, bisher Geschriebenes */
+.exercise-state + .practice-progress {
+  margin: 8px 0 4px;
+}
+
+.exercise-sofar {
+  margin-top: 8px;
+}

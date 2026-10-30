@@ -77,6 +77,11 @@ async function saveEverything(cookie) {
     headers, body: JSON.stringify({ position: 0, choice: 0, clientId: randomUUID() }),
   });
   assert.equal(answered.status, 200, answered.text);
+  // «Report a problem» zur beantworteten Frage
+  const reported = await request(server.port, 'POST', `/api/practice/rounds/${started.json.round.id}/report`, {
+    headers, body: JSON.stringify({ position: 0, reason: 'unclear' }),
+  });
+  assert.equal(reported.status, 200, reported.text);
 }
 
 /** Alle Fremdschlüssel auf "user": Tabelle, Spalte und was beim Löschen passiert */
@@ -112,7 +117,8 @@ const roundsOf = (userId) => server.app.db.prepare('SELECT id FROM practice_roun
 test('Jeder Fremdschlüssel auf "user" löscht mit (sonst bliebe beim Verlassen etwas liegen)', () => {
   const references = referencesToUser();
   const names = references.map(({ table, column }) => `${table}.${column}`);
-  for (const expected of ['session.userId', 'account.userId', 'user_module.user_id', 'practice_round.user_id', 'answer.user_id', 'question_state.user_id']) {
+  for (const expected of ['session.userId', 'account.userId', 'user_module.user_id', 'practice_round.user_id', 'answer.user_id', 'question_state.user_id',
+    'sheet.user_id', 'report.user_id', 'job.requested_by']) {
     assert.ok(names.includes(expected), `${expected} fehlt: ${names.join(', ')}`);
   }
   for (const { table, column, onDelete } of references) assert.equal(onDelete, 'CASCADE', `${table}.${column}`);
@@ -127,7 +133,7 @@ test('Gast verlassen, wie der Browser fragt: Gast, Session und alle seine Zeilen
   const guestRounds = roundsOf(guest.id);
   const before = rowsOf(guest.id, guestRounds);
   // Sonst prüfte der Test nichts: Der Gast hat in jeder dieser Tabellen etwas
-  for (const table of ['user', 'session', 'user_module', 'practice_round', 'round_item', 'answer', 'question_state']) {
+  for (const table of ['user', 'session', 'user_module', 'practice_round', 'round_item', 'answer', 'question_state', 'report']) {
     assert.ok(before[table] > 0, `${table} vorher leer`);
   }
   const othersBefore = [rowsOf(otherGuest.id, roundsOf(otherGuest.id)), rowsOf(account.id, roundsOf(account.id))];

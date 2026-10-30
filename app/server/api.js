@@ -13,6 +13,7 @@ import { moduleProgress } from './practice/progress.js';
 import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 import { SHEET_MIME, SheetError, deleteSheet, getSheet, listSheets, receiveSheet } from './sheets/store.js';
+import { aiUsable, exerciseStatus, startExercises } from './ai/exercises.js';
 
 const MAX_JSON_BODY = 16 * 1024;
 const MODULE_PATH = /^\/api\/modules\/([1-9]\d{2})$/;
@@ -24,6 +25,18 @@ const ANSWERS_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/answers$/;
 const SHEETS_PATH = '/api/sheets';
 const SHEET_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})$/;
 const SHEET_FILE_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/file$/;
+const EXERCISES_PATH = /^\/api\/modules\/([1-9]\d{2})\/exercises$/;
+const REPORT_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/report$/;
+/** So oft darf eine Person in 24 Stunden Aufgaben schreiben lassen (Quote pro Person) */
+export const EXERCISE_STARTS_PER_DAY = 5;
+/** So oft darf dasselbe Modul in 24 Stunden geschrieben werden, von allen zusammen: Ein Ziel, das
+ * immer scheitert, kann so das gemeinsame Tagesbudget nicht aufbrauchen */
+export const EXERCISE_STARTS_PER_TARGET = 3;
+
+const ReportBody = z.object({
+  position: z.number().int().min(0).max(10_000),
+  reason: z.enum(['wrong_answer', 'unclear', 'other']),
+}).strict();
 
 const ExamDateBody = z.object({ examDate: z.string().nullable() }).strict();
 
@@ -48,6 +61,8 @@ const AnswerBody = z.object({
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./modules/catalog.js').Catalog} catalog
  * @property {string} uploadsDir Ablage der Arbeitsblätter
+ * @property {import('./ai/exercises.js').AiSettings} aiSettings
+ * @property {{ kick: () => void }} jobs
  * @property {() => number} [random] Zufall fürs Üben; ohne Angabe Math.random
  */
 
@@ -256,7 +271,12 @@ export async function handleApi(app, req, res, url) {
     if (url.pathname === '/api/session') {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
       const user = await currentUser(app, req, res);
-      return sendJson(res, 200, { user: user && { isGuest: user.isGuest, email: user.email }, mailDelivery: app.mailer.delivery });
+      return sendJson(res, 200, {
+        user: user && { isGuest: user.isGuest, email: user.email },
+        mailDelivery: app.mailer.delivery,
+        // Was dieser Server wirklich kann (die Startseite zeigt nur das an)
+        features: { exercises: aiUsable(app.aiSettings) },
+      });
     }
 
     // Für welche Adresse gilt dieser Link? (Token im Body, nie in der URL)
@@ -294,7 +314,37 @@ export async function handleApi(app, req, res, url) {
         progress: user && module && entry ? moduleProgress(app.db, {
           userId: user.id, number, version: entry.version, objectives: module.objectives.map((item) => item.number), examDate,
         }) : null,
+        // KI-Aufgaben (Lookup-Schritt 3): ehrlicher Zustand mit echten Zahlen
+        exercises: module && entry ? exerciseStatus(app.db, app.aiSettings, {
+          number, version: entry.version, objectives: module.objectives.map((item) => item.number),
+        }) : null,
       });
+    }
+
+    // KI-Aufgaben schreiben lassen oder «Try again» (nur mit Konto, F8: Gäste ohne KI-Erzeugung)
+    match = EXERCISES_PATH.exec(url.pathname);
+    if (match) {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      await readJsonBody(req);
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      if (user.isGuest) return sendJson(res, 403, { error: 'account_required' });
+      const { state, entry, module } = lookupModule(app, match[1]);
+      if (state !== 'ready' || !entry || !module) return sendJson(res, 404, { error: 'module_not_ready' });
+      const objectives = module.objectives.map((item) => item.number);
+      const status = exerciseStatus(app.db, app.aiSettings, { number: match[1], version: entry.version, objectives });
+      if ((status.state === 'none' || status.state === 'failed') && aiUsable(app.aiSettings)) {
+        const since = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+        const recent = Number(app.db.prepare("SELECT count(*) AS n FROM job WHERE kind = 'generate' AND requested_by = ? AND created_at >= ?")
+          .get(user.id, since)?.n);
+        if (recent >= EXERCISE_STARTS_PER_DAY) return sendJson(res, 429, { error: 'quota', exercises: status });
+        const forTarget = Number(app.db.prepare("SELECT count(*) AS n FROM job WHERE kind = 'generate' AND target_key = ? AND created_at >= ?")
+          .get(`mv:${match[1]}:${entry.version}`, since)?.n);
+        if (forTarget >= EXERCISE_STARTS_PER_TARGET) return sendJson(res, 429, { error: 'target_limit', exercises: status });
+      }
+      const result = startExercises(app.db, app.aiSettings, { number: match[1], version: entry.version, objectives, requestedBy: user.id });
+      if (result.started) app.jobs.kick();
+      return sendJson(res, result.started ? 202 : 200, { started: result.started, exercises: result.status });
     }
 
     if (url.pathname === '/api/my-modules') {
@@ -379,6 +429,28 @@ export async function handleApi(app, req, res, url) {
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       const { status, body } = answerRound(app.db, { userId: user.id, roundId: match[1], ...parsed.data, random: app.random });
       return sendJson(res, status, body);
+    }
+
+    // «Report a problem» zu einer beantworteten Frage einer eigenen Runde
+    match = REPORT_PATH.exec(url.pathname);
+    if (match) {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      const parsed = ReportBody.safeParse(await readJsonBody(req));
+      if (!parsed.success) return sendJson(res, 400, { error: 'invalid_body' });
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const round = loadRound(app.db, user.id, match[1]);
+      if (!round) return sendJson(res, 404, { error: 'round_not_found' });
+      // Nur Beantwortetes: Vorher wäre eine Meldung ein Weg, die Frage ohne Antwort zu überspringen
+      const item = app.db.prepare(`
+        SELECT a.question_id FROM answer a WHERE a.round_id = ? AND a.position = ? AND a.user_id = ?
+      `).get(round.id, parsed.data.position, user.id);
+      if (!item) return sendJson(res, 404, { error: 'not_answered' });
+      app.db.prepare(`
+        INSERT INTO report (user_id, question_id, reason, created_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (user_id, question_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at, resolved_at = NULL
+      `).run(user.id, Number(item.question_id), parsed.data.reason, new Date().toISOString());
+      return sendJson(res, 200, { ok: true });
     }
 
     // Arbeitsblätter, nur mit Konto (Gäste laden nichts hoch): auflisten und hochladen

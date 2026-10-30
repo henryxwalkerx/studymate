@@ -43,6 +43,11 @@ export const GUEST_DATA_MERGES = {
   // Gäste laden keine Arbeitsblätter hoch (F8, die API lehnt das ab): nichts zu übernehmen. Gäbe
   // es doch Zeilen, lägen ihre Dateien im Ordner des Gasts; umhängen ginge dann nicht.
   sheet: 'SELECT ?1, ?2 WHERE 0',
+  // Meldungen zu Fragen: Hat das Konto dieselbe Frage schon gemeldet, bleibt seine Meldung
+  report: `
+    INSERT INTO report (user_id, question_id, reason, created_at, resolved_at)
+    SELECT ?1, question_id, reason, created_at, resolved_at FROM report WHERE user_id = ?2
+    ON CONFLICT (user_id, question_id) DO NOTHING`,
 };
 
 export const GUEST_RETENTION_DAYS = 30;

@@ -306,6 +306,7 @@ export function show(root, params) {
           ${question.isRetry ? html`<span class="chip chip-again">Again</span>` : ''}
           ${question.isReview ? html`<span class="chip chip-review">Review</span>` : ''}
           ${question.origin === 'dev' && !question.reviewed ? html`<span class="chip">Development test question – not reviewed</span>` : ''}
+          ${question.origin === 'ai' && !question.reviewed ? html`<span class="chip">Written by AI – not reviewed</span>` : ''}
         </div>
         <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
         <div class="answer-options" role="group" aria-labelledby="question-title">
@@ -454,7 +455,45 @@ export function show(root, params) {
       const last = after.finished || !after.current;
       renderHtml(actions, html`
         <button class="btn btn-primary question-main" type="button" data-action="next">${last ? 'See results' : 'Next question'}</button>
+        ${result.origin === 'sheet' ? '' : html`
+          <details class="report-box">
+            <summary class="report-summary">Report a problem</summary>
+            <form class="report-form" novalidate>
+              <fieldset class="report-reasons">
+                <legend>What's wrong with this question?</legend>
+                <label class="report-reason"><input type="radio" name="reason" value="wrong_answer"> The marked answer is wrong</label>
+                <label class="report-reason"><input type="radio" name="reason" value="unclear"> The question is unclear</label>
+                <label class="report-reason"><input type="radio" name="reason" value="other"> Something else</label>
+              </fieldset>
+              <button class="btn btn-secondary" type="submit">Send report</button>
+              <p class="report-status" role="status"></p>
+            </form>
+          </details>`}
       `);
+      const reportForm = actions.querySelector('.report-form');
+      if (reportForm instanceof HTMLFormElement) {
+        const reportStatus = /** @type {HTMLElement} */ (reportForm.querySelector('.report-status'));
+        reportForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const reason = new FormData(reportForm).get('reason');
+          if (!reason) {
+            reportStatus.textContent = 'Choose what is wrong first.';
+            /** @type {HTMLElement | null} */ (reportForm.querySelector('input'))?.focus();
+            return;
+          }
+          reportStatus.textContent = 'Sending…';
+          try {
+            const res = await fetch(`/api/practice/rounds/${roundId}/report`, {
+              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ position: result.position, reason }), signal,
+            });
+            if (!res.ok) throw new Error(`Status ${res.status}`);
+            reportStatus.textContent = 'Thanks – your report was saved.';
+          } catch {
+            if (!signal.aborted) reportStatus.textContent = "Your report couldn't be sent. Check your connection and try again.";
+          }
+        });
+      }
       setProgress({ number: place.number, total: after.total, answered: after.answered });
       const next = /** @type {HTMLButtonElement} */ (actions.querySelector('[data-action="next"]'));
       next.addEventListener('click', () => showRound(after, { focus: true }));

@@ -247,7 +247,8 @@ test('Zurück während des Ladens: Die verspätete Antwort ersetzt die Startseit
   await page.getByRole('button', { name: 'Look up' }).click();
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toHaveText('Looking up M901');
-  await expect(page.getByRole('main').getByRole('status')).toHaveText('Looking up the official module description…');
+  // Die Ladeanzeige (daneben gibt es eine unsichtbare Live-Region für die KI-Aufgaben)
+  await expect(page.getByRole('main').locator('.module-status')).toHaveText('Looking up the official module description…');
 
   await page.goBack();
   await expect(heading).toHaveText('Learn smarter for your IT modules.');

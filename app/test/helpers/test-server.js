@@ -15,12 +15,17 @@ export const TEST_SECRET = 'test-secret-only-for-automated-tests-0123456789';
 export const FAILING_MAIL_PREFIX = 'mailer.fails.';
 
 /**
- * @param {{ catalogFile?: string, random?: () => number }} [options] catalogFile: anderer Katalog
- *   (z. B. ein fehlender); random: fester Zufall fürs Üben
+ * @param {{ catalogFile?: string, random?: () => number, ai?: import('../../server/ai/client.js').Ai | null,
+ *   aiSettings?: Partial<import('../../server/ai/exercises.js').AiSettings>, startJobs?: boolean }} [options]
+ *   catalogFile: anderer Katalog (z. B. ein fehlender); random: fester Zufall fürs Üben; ai: KI-Ersatz
+ *   mit aufgezeichneten Antworten (ohne Angabe: keine KI, nie ein echter Aufruf); aiSettings: Schalter
+ *   und Budget; startJobs false: Jobs laufen nur über kick() und drain()
  * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
  *   app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
  */
-export async function startTestServer({ catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random } = {}) {
+export async function startTestServer({
+  catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random, ai, aiSettings, startJobs,
+} = {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-test-'));
   const config = readConfig({
     STUDYMATE_PORT: '0',
@@ -32,6 +37,10 @@ export async function startTestServer({ catalogFile = path.join(import.meta.dirn
   const sent = [];
   const app = await startServer(config, {
     random,
+    // Ohne Angabe ausdrücklich keine KI: Tests rufen die Claude API nie wirklich auf
+    ai: ai ?? null,
+    ...(aiSettings ? { aiSettings } : {}),
+    ...(startJobs === undefined ? {} : { startJobs }),
     mailer: {
       delivery: 'terminal',
       sendSignInLink: async (message) => {

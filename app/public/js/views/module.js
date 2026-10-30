@@ -29,7 +29,76 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {boolean} isGuest
  * @property {string | null} examDate
  * @property {import('../progress-parts.js').Progress | null} progress nur mit Konto oder als Gast
+ * @property {Exercises | null} exercises KI-Aufgaben (Lookup-Schritt 3)
  */
+
+/**
+ * Wie exerciseStatus in server/ai/exercises.js
+ * @typedef {object} Exercises
+ * @property {'not_set_up' | 'off' | 'needs_consent' | 'none' | 'queued' | 'running' | 'waiting' | 'done' | 'failed'} state
+ * @property {number} objectivesDone
+ * @property {number} objectivesTotal
+ * @property {number} written
+ * @property {string | null} error
+ * @property {string | null} retryAt
+ */
+
+/** Gründe, aus denen das Schreiben scheitert oder wartet (Fehlercodes des Servers) */
+const EXERCISE_ERRORS = {
+  refusal: 'The AI declined to write exercises for some learning objectives.',
+  max_tokens: 'Some exercises came out incomplete and were left out.',
+  invalid_output: 'Some exercises came out incomplete and were left out.',
+  rejected: 'The AI service rejected the request.',
+  rate_limited: 'The AI service is busy right now.',
+  unavailable: "The AI service can't be reached right now.",
+};
+
+/**
+ * Bereich «Practice exercises»: ehrlicher Zustand mit echten Zahlen.
+ * @param {Exercises} exercises
+ * @param {{ label: string, isAccount: boolean, practicePath: string }} context
+ */
+function exercisesContent(exercises, { label, isAccount, practicePath }) {
+  const { state, written, objectivesDone, objectivesTotal } = exercises;
+  const count = `${written} practice ${written === 1 ? 'exercise' : 'exercises'}`;
+  const sofar = written > 0 && state !== 'done'
+    ? html`<p class="exercise-sofar">${count} for ${objectivesDone} of ${objectivesTotal} learning objectives are written.</p>
+      <a class="text-link" href="${practicePath}">Practise them</a>`
+    : '';
+  const aiNote = written > 0 ? html`<p class="module-note">Written by AI. No person has checked these questions yet. If something looks wrong, report it while you practise.</p>` : '';
+  switch (state) {
+    case 'done':
+      return html`<p class="exercise-state"><strong>Wrote ${count}</strong> for all ${objectivesTotal} learning objectives.</p>${aiNote}`;
+    case 'not_set_up':
+      return html`${sofar}<p class="exercise-state">Exercise writing isn't set up on this server.</p>`;
+    case 'off':
+      return html`${sofar}<p class="exercise-state">Exercise writing is switched off on this server right now.</p>`;
+    case 'needs_consent':
+      return html`${sofar}<p class="exercise-state">Exercise writing for official modules needs the written consent of ICT-Berufsbildung Schweiz. StudyMate doesn't have it yet.</p>`;
+    case 'queued':
+    case 'running':
+      return html`
+        <p class="exercise-state">Writing practice exercises for ${label}… ${objectivesDone} of ${objectivesTotal} learning objectives done.</p>
+        <progress class="practice-progress" max="${objectivesTotal}" value="${objectivesDone}" aria-hidden="true"></progress>
+        ${sofar}${aiNote}`;
+    case 'waiting':
+      return html`
+        <p class="exercise-state">${exercises.error === 'budget'
+          ? "Today's budget for the AI is used up. Writing continues tomorrow."
+          : `${EXERCISE_ERRORS[/** @type {keyof typeof EXERCISE_ERRORS} */ (exercises.error)] ?? 'Writing paused.'} StudyMate tries again in a moment.`}</p>
+        ${sofar}${aiNote}`;
+    case 'failed':
+      return html`
+        <p class="exercise-state">${EXERCISE_ERRORS[/** @type {keyof typeof EXERCISE_ERRORS} */ (exercises.error)] ?? 'Writing the exercises went wrong.'}
+          ${objectivesDone} of ${objectivesTotal} learning objectives have exercises.</p>
+        ${isAccount ? html`<div class="module-actions"><button class="btn btn-secondary" type="button" data-action="exercises-retry">Try again</button></div>` : ''}
+        ${written > 0 ? html`<p class="exercise-sofar"><a class="text-link" href="${practicePath}">Practise the ${count} written so far</a></p>` : ''}${aiNote}`;
+    default:
+      return isAccount
+        ? html`<p class="exercise-state">Starting to write practice exercises for ${label}…</p>`
+        : html`<p class="exercise-state">No exercises have been written for ${label} yet. Sign in with your school email to have StudyMate write them.</p>`;
+  }
+}
 
 /**
  * @typedef {object} PageState
@@ -79,6 +148,8 @@ export function show(root, params, { refresh = false } = {}) {
         <h1 class="display-title module-title" tabindex="-1">Looking up ${label}</h1>
         <p class="lead module-status" role="status">${LOADING_TEXT}</p>
         <p class="search-message search-error module-alert" role="alert"></p>
+        <!-- Kurze Ansagen der KI-Aufgaben; bleibt beim leisen Neuladen stehen -->
+        <p class="visually-hidden module-live" role="status"></p>
         <div class="module-body"></div>
       </div>
     `);
@@ -92,15 +163,32 @@ export function show(root, params, { refresh = false } = {}) {
   // Beim Neuzeichnen für einen anderen Tab steht der alte Inhalt, bis die Antwort da ist
   let frame = refresh ? null : drawFrame();
 
+  /** Leises Neuladen (KI-Aufgaben fertig): Fokus, Scrollposition und ein getipptes Datum bleiben */
+  let quiet = false;
+
   /**
    * Neuer Zustand. Die Überschrift wird ein neues Element: Hatte die alte den Fokus (oder lag er
    * im alten Inhalt, z. B. auf «Try again»), bekommt ihn die neue, und Screenreader sagen sie an.
+   * Beim leisen Neuladen bleiben Überschrift, Fokus und Scrollposition.
    * @param {PageState} state
    */
   const setState = (state) => {
     let hadFocus;
     /** @type {number | null} */
     let keepScroll = null;
+    if (quiet && frame) {
+      const active = document.activeElement;
+      const selector = active instanceof HTMLElement && frame.body.contains(active)
+        ? (active.id ? `#${CSS.escape(active.id)}` : active.dataset.action ? `[data-action="${CSS.escape(active.dataset.action)}"]` : null)
+        : null;
+      const scroll = window.scrollY;
+      renderHtml(frame.body, state.body ?? html``);
+      const target = selector ? frame.body.querySelector(selector) : null;
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+      else if (selector) frame.heading.focus({ preventScroll: true });
+      window.scrollTo({ top: scroll, left: 0, behavior: 'instant' });
+      return;
+    }
     if (!frame) {
       hadFocus = root.contains(document.activeElement);
       keepScroll = window.scrollY;
@@ -119,9 +207,9 @@ export function show(root, params, { refresh = false } = {}) {
     if (keepScroll !== null) window.scrollTo({ top: keepScroll, left: 0, behavior: 'instant' });
   };
 
-  /** @param {{ focusDate?: boolean }} [options] */
+  /** @param {{ focusDate?: boolean, quiet?: boolean }} [options] */
   const load = async (options = {}) => {
-    if (frame) setState({ heading: html`Looking up ${label}`, status: LOADING_TEXT });
+    if (frame && !options.quiet) setState({ heading: html`Looking up ${label}`, status: LOADING_TEXT });
     try {
       const res = await fetch(`/api/modules/${number}`, { cache: 'no-store', signal: controller.signal });
       if (!res.ok) throw new Error(`Status ${res.status}`);
@@ -132,13 +220,28 @@ export function show(root, params, { refresh = false } = {}) {
         const fromLink = location.hash === '#exam-date';
         if (fromLink) history.replaceState(history.state, '', location.pathname + location.search);
         const focusDate = options.focusDate ?? fromLink;
-        showDashboard({ root, setState, data, label, signal: controller.signal, focusDate, reload: load });
+        const typed = /** @type {HTMLInputElement | null} */ (root.querySelector('#exam-date'));
+        const typedDate = options.quiet && typed ? typed.value : null;
+        quiet = Boolean(options.quiet);
+        try {
+          showDashboard({ root, setState, data, label, signal: controller.signal, focusDate, reload: load });
+        } finally {
+          quiet = false;
+        }
+        // Ein getipptes, noch nicht gespeichertes Datum geht beim leisen Neuladen nicht verloren
+        const input = /** @type {HTMLInputElement | null} */ (root.querySelector('#exam-date'));
+        if (input && typedDate !== null && typedDate !== input.value) {
+          input.value = typedDate;
+          input.dispatchEvent(new Event('input'));
+        }
       } else {
         showUnavailable(setState, data, label);
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error(error);
+      // Leises Neuladen gescheitert: Die Seite bleibt, wie sie ist
+      if (options.quiet) return;
       // Es lädt nichts mehr, also steht auch nicht mehr «Looking up» da
       setState({
         heading: html`${label}`,
@@ -165,6 +268,121 @@ export function unavailableMessage(state, label) {
     no_catalog: html`StudyMate's module list isn't available right now, so ${label} can't be looked up. Try again later.`,
     ready: html``,
   }[state];
+}
+
+/**
+ * KI-Aufgaben: mit Konto starten, solange keine da sind (Lookup-Schritt 3), Fortschritt alle
+ * 2 Sekunden nachführen, «Try again» bei Fehlern. Ist das Schreiben fertig, wird die Seite neu
+ * geladen: Dann erscheinen «Start practice» und «Practise» pro Handlungsziel.
+ * @param {object} options
+ * @param {HTMLElement} options.root
+ * @param {ModuleLookup} options.data
+ * @param {string} options.label
+ * @param {AbortSignal} options.signal
+ * @param {(options?: { focusDate?: boolean, quiet?: boolean }) => Promise<void>} options.reload
+ * @param {string} options.practicePath
+ * @param {boolean} options.isAccount
+ */
+function watchExercises({ root, data, label, signal, reload, practicePath, isAccount }) {
+  const body = root.querySelector('.exercises-body');
+  const live = root.querySelector('.module-live');
+  if (!(body instanceof HTMLElement) || !(live instanceof HTMLElement) || !data.exercises) return;
+  const POLL_MS = 2_000;
+  /** Warten (Budget, Ratenlimit): seltener nachfragen */
+  const WAITING_POLL_MS = 30_000;
+  let current = data.exercises;
+  /** Nach dem leisen Neuladen übernimmt die neue Seite; diese Schleife hört auf */
+  let stopped = false;
+
+  /** Nur ein kurzer Satz wird angesagt, und nur, wenn sich etwas geändert hat */
+  /** @param {Exercises} next */
+  const announce = (next) => {
+    if (next.state === 'done') live.textContent = `Wrote ${next.written} practice exercises for ${label}.`;
+    else if (next.state === 'failed') live.textContent = 'Writing the exercises stopped before all learning objectives were done.';
+    else if (next.state === 'running' && next.objectivesDone !== current.objectivesDone) {
+      live.textContent = `${next.objectivesDone} of ${next.objectivesTotal} learning objectives done.`;
+    } else if (next.state === 'waiting' && current.state !== 'waiting') live.textContent = 'Exercise writing is waiting.';
+  };
+
+  /** @param {Exercises} next */
+  const show = (next) => {
+    if (JSON.stringify(next) === JSON.stringify(current) && current.state !== 'none') return;
+    const finished = ['running', 'queued', 'waiting'].includes(current.state) && (next.state === 'done' || next.state === 'failed');
+    const firstWritten = current.written === 0 && next.written > 0 && !data.practice?.total;
+    announce(next);
+    current = next;
+    if (finished || firstWritten) {
+      // Leise neu laden, damit «Start practice» und die Links pro Ziel stimmen; Fokus, Scrollposition
+      // und ein getipptes Datum bleiben
+      stopped = true;
+      void reload({ quiet: true });
+      return;
+    }
+    const hadFocus = body.contains(document.activeElement);
+    renderHtml(body, exercisesContent(next, { label, isAccount, practicePath }));
+    if (hadFocus) /** @type {HTMLElement | null} */ (body.querySelector('button, a') ?? root.querySelector('#exercises-title'))?.focus();
+  };
+
+  const poll = async () => {
+    while (!signal.aborted && !stopped && ['queued', 'running', 'waiting'].includes(current.state)) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, current.state === 'waiting' ? WAITING_POLL_MS : POLL_MS);
+      });
+      // Im Hintergrund-Tab nicht nachfragen
+      if (signal.aborted || stopped || document.hidden) continue;
+      try {
+        const res = await fetch(`/api/modules/${data.number}`, { cache: 'no-store', signal });
+        if (!res.ok) continue;
+        const fresh = /** @type {ModuleLookup} */ (await res.json());
+        if (fresh.exercises && !signal.aborted && !stopped) show(fresh.exercises);
+      } catch {
+        // nächster Versuch beim nächsten Takt
+      }
+    }
+  };
+
+  /** @param {string} message @param {{ retry?: boolean }} [options] */
+  const problem = (message, { retry = false } = {}) => {
+    renderHtml(body, html`
+      <p class="exercise-state">${message}</p>
+      ${retry ? html`<div class="module-actions"><button class="btn btn-secondary" type="button" data-action="exercises-retry">Try again</button></div>` : ''}`);
+    live.textContent = message;
+  };
+
+  const start = async () => {
+    try {
+      const res = await fetch(`/api/modules/${data.number}/exercises`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}', signal,
+      });
+      const result = /** @type {{ exercises?: Exercises, error?: string }} */ (await res.json().catch(() => ({})));
+      if (signal.aborted) return;
+      if (res.status === 429) {
+        problem(result.error === 'target_limit'
+          ? `Exercise writing for ${label} was already tried several times in the last 24 hours. Try again later.`
+          : "You've started exercise writing 5 times in the last 24 hours. Try again later.");
+        return;
+      }
+      if (res.status === 401) return problem('Your session has ended. Reload the page to sign in again.');
+      if (res.status === 403) return problem('Writing exercises needs an account. Sign in with your school email.');
+      if (res.status === 404) return problem(`${label} isn't available in StudyMate right now.`);
+      if (!res.ok || !result.exercises) return problem("Exercise writing couldn't be started.", { retry: true });
+      show(result.exercises);
+      void poll();
+    } catch {
+      if (!signal.aborted) problem("Exercise writing couldn't be started. Check your connection.", { retry: true });
+    }
+  };
+
+  body.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('[data-action="exercises-retry"]')) {
+      /** @type {HTMLElement | null} */ (root.querySelector('#exercises-title'))?.focus();
+      renderHtml(body, html`<p class="exercise-state">Starting again…</p>`);
+      void start();
+    }
+  });
+
+  if (current.state === 'none' && isAccount) void start();
+  else void poll();
 }
 
 /**
@@ -225,7 +443,7 @@ function statsContent(progress, objectiveCount, progressPath) {
  * @param {string} options.label
  * @param {AbortSignal} options.signal
  * @param {boolean} options.focusDate Fokus ins Datumsfeld (nach «Continue as a guest»)
- * @param {(options?: { focusDate?: boolean }) => Promise<void>} options.reload
+ * @param {(options?: { focusDate?: boolean, quiet?: boolean }) => Promise<void>} options.reload
  */
 function showDashboard({ root, setState, data, label, signal, focusDate, reload }) {
   const module = /** @type {NonNullable<ModuleLookup['module']>} */ (data.module);
@@ -248,6 +466,12 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
       </div>
       ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
       ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
+
+      ${data.exercises ? html`
+        <section class="panel" aria-labelledby="exercises-title">
+          <h2 class="panel-title" id="exercises-title" tabindex="-1">Practice exercises</h2>
+          <div class="exercises-body">${exercisesContent(data.exercises, { label, isAccount: data.canSave && !isGuest, practicePath })}</div>
+        </section>` : ''}
 
       <section class="panel" aria-labelledby="objectives-title">
         <h2 class="panel-title" id="objectives-title">Learning objectives</h2>
@@ -295,6 +519,8 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
       ${data.officialUrl ? html`<p class="source-link">${officialLink(data.officialUrl, 'View the official description')}</p>` : ''}
     `,
   });
+
+  watchExercises({ root, data, label, signal, reload, practicePath, isAccount: data.canSave && !isGuest });
 
   if (!data.canSave) {
     // Gast direkt hier: danach erscheint das Datumsfeld, und der Fokus steht darin

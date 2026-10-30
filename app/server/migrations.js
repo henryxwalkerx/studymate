@@ -218,4 +218,63 @@ export const MIGRATIONS = [
       CREATE INDEX sheet_user_module ON sheet (user_id, module_number, module_version);
     `),
   },
+  {
+    version: 6,
+    name: 'KI: Jobs, Protokoll der Aufrufe, Meldungen zu Fragen',
+    up: (db) => db.exec(`
+      -- Lange Arbeiten (KI-Aufgaben eines Moduls, später Arbeitsblätter). Höchstens ein aktiver
+      -- Job je Art und Ziel; requested_by: wer ihn gestartet hat (Quote pro Person)
+      CREATE TABLE job (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('generate', 'sheet')),
+        target_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed')),
+        step TEXT,
+        done INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+        total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
+        error TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+        next_attempt_at TEXT,
+        requested_by TEXT REFERENCES "user" (id) ON DELETE CASCADE,
+        heartbeat_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      ) STRICT;
+      CREATE UNIQUE INDEX job_active ON job (kind, target_key) WHERE status IN ('queued', 'running');
+      CREATE INDEX job_status ON job (status, next_attempt_at);
+
+      -- Ein KI-Aufruf: Modell, effort, Prompt-Version, Tokens, geschätzte Kosten (ohne Inhalte)
+      CREATE TABLE generation (
+        id INTEGER PRIMARY KEY,
+        job_id INTEGER REFERENCES job (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL,
+        target_key TEXT NOT NULL,
+        objective_number INTEGER,
+        model TEXT NOT NULL,
+        effort TEXT NOT NULL,
+        prompt_version TEXT NOT NULL,
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        cache_read_tokens INTEGER,
+        cache_write_tokens INTEGER,
+        cost_usd_est REAL NOT NULL DEFAULT 0 CHECK (cost_usd_est >= 0),
+        duration_ms INTEGER,
+        stop_reason TEXT,
+        outcome TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX generation_created ON generation (created_at);
+
+      -- «Report a problem» zu einer Frage
+      CREATE TABLE report (
+        id INTEGER PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        question_id INTEGER NOT NULL REFERENCES question (id),
+        reason TEXT NOT NULL CHECK (reason IN ('wrong_answer', 'unclear', 'other')),
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        UNIQUE (user_id, question_id)
+      ) STRICT;
+    `),
+  },
 ];
