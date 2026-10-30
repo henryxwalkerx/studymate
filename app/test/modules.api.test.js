@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { moveGuestData } from '../server/guests.js';
 import { saveModule } from '../server/modules/store.js';
 import { examDateRange, isValidExamDate } from '../shared/exam-date.js';
 import { MODULE_901 } from './fixtures/module-901.js';
@@ -154,6 +155,36 @@ test('Gast meldet sich an: Module und Prüfungsdatum gehen ins Konto über', asy
   const userCookie = cookiesFrom(verified.headers, cookie);
   const list = await request(server.port, 'GET', '/api/my-modules', { headers: { Cookie: userCookie } });
   assert.deepEqual(list.json.modules.map((/** @type {any} */ m) => [m.number, m.examDate]), [['901', date]]);
+});
+
+test('Übernahme vom Gast: Das spätere Prüfungsdatum gilt, ein vergangenes des Kontos verdrängt nichts', () => {
+  const db = server.app.db;
+  const stamp = new Date().toISOString();
+  /** @param {string} id */
+  const user = (id) => db.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous)
+    VALUES (?, '', ?, 0, ?, ?, 0)`).run(id, `${id}@stu.gbchur.ch`, stamp, stamp);
+  /** @param {string} id @param {string | null} date */
+  const setDate = (id, date) => db.prepare(`INSERT INTO user_module (user_id, module_number, exam_date, last_opened_at)
+    VALUES (?, '901', ?, ?) ON CONFLICT (user_id, module_number) DO UPDATE SET exam_date = excluded.exam_date`).run(id, date, stamp);
+  /** @param {string} id */
+  const dateOf = (id) => db.prepare("SELECT exam_date FROM user_module WHERE user_id = ? AND module_number = '901'").get(id)?.exam_date;
+
+  // [Konto, Gast, erwartet]: das spätere gilt; fehlt eines, gilt das andere
+  const cases = [
+    [daysFromNow(-10), daysFromNow(20), daysFromNow(20)],
+    [daysFromNow(20), daysFromNow(5), daysFromNow(20)],
+    [daysFromNow(20), null, daysFromNow(20)],
+    [null, daysFromNow(5), daysFromNow(5)],
+  ];
+  cases.forEach(([accountDate, guestDate, expected], index) => {
+    user(`merge-account-${index}`);
+    user(`merge-guest-${index}`);
+    setDate(`merge-account-${index}`, accountDate);
+    setDate(`merge-guest-${index}`, guestDate);
+    assert.equal(moveGuestData(db, `merge-guest-${index}`, `merge-account-${index}`), true);
+    assert.equal(dateOf(`merge-account-${index}`), expected, `Fall ${index + 1}`);
+    assert.equal(dateOf(`merge-guest-${index}`), undefined);
+  });
 });
 
 test('isValidExamDate: echte Kalenderdaten in einem sinnvollen Zeitraum', () => {

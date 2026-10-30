@@ -9,12 +9,16 @@
  * @type {Record<string, string>}
  */
 export const GUEST_DATA_MERGES = {
-  // Gleiches Modul in beiden: Prüfungsdatum des Kontos bleibt, sonst das des Gasts; zuletzt geöffnet = später
+  // Gleiches Modul in beiden: das spätere Prüfungsdatum gilt (ein vergangenes Datum des Kontos
+  // verdrängt nicht das eben als Gast gesetzte); zuletzt geöffnet = später
   user_module: `
     INSERT INTO user_module (user_id, module_number, exam_date, last_opened_at)
     SELECT ?, module_number, exam_date, last_opened_at FROM user_module WHERE user_id = ?
     ON CONFLICT (user_id, module_number) DO UPDATE SET
-      exam_date = COALESCE(user_module.exam_date, excluded.exam_date),
+      exam_date = CASE
+        WHEN user_module.exam_date IS NULL THEN excluded.exam_date
+        WHEN excluded.exam_date IS NULL THEN user_module.exam_date
+        ELSE max(user_module.exam_date, excluded.exam_date) END,
       last_opened_at = max(user_module.last_opened_at, excluded.last_opened_at)`,
   // Runden und Antworten gehören ab jetzt dem Konto (IDs bleiben, nichts kollidiert)
   practice_round: 'UPDATE practice_round SET user_id = ? WHERE user_id = ?',

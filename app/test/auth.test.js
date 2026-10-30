@@ -163,7 +163,7 @@ test('moveGuestData führt pro Tabelle zusammen, lässt Doppelte weg und wirft n
   assert.equal(moveGuestData(db, 'guest-1', 'user-1', { table_that_does_not_exist: 'INSERT INTO table_that_does_not_exist SELECT ?, ?' }), false);
 });
 
-test('Gast → Konto: «Meine Module» zusammenführen – Datum des Kontos bleibt, Lücken füllt der Gast', () => {
+test('Gast → Konto: «Meine Module» zusammenführen – das spätere Datum gilt, Lücken füllt der Gast', () => {
   const db = server.app.db;
   const now = new Date().toISOString();
   const insertUser = db.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous)
@@ -182,7 +182,7 @@ test('Gast → Konto: «Meine Module» zusammenführen – Datum des Kontos blei
     WHERE user_id IN ('merge-guest', 'merge-user') ORDER BY module_number`).all();
   assert.deepEqual(rows.map((r) => [r.user_id, r.module_number, r.exam_date, r.last_opened_at]), [
     ['merge-user', '901', '2027-03-15', '2026-10-25T10:00:00.000Z'],
-    ['merge-user', '902', '2026-12-01', '2026-10-20T10:00:00.000Z'],
+    ['merge-user', '902', '2027-01-10', '2026-10-20T10:00:00.000Z'],
     ['merge-user', '903', '2027-02-02', '2026-10-26T10:00:00.000Z'],
   ]);
 });
