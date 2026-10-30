@@ -1,13 +1,15 @@
-// Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Prüfungsdatum und
-// Quelle. Solange das Laden dauert, steht «Looking up M123» da; künstliche Wartezeiten gibt es
-// nicht. Üben bietet die Seite nur an, wo es Fragen gibt (fürs ganze Modul und pro Handlungsziel).
-// Was StudyMate noch nicht kann (Fortschritt, Arbeitsblätter), zeigt sie nicht an.
+// Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Fortschritt (mit Konto
+// oder als Gast), Prüfungsdatum und Quelle. Solange das Laden dauert, steht «Looking up M123» da;
+// künstliche Wartezeiten gibt es nicht. Üben bietet die Seite nur an, wo es Fragen gibt (fürs ganze
+// Modul und pro Handlungsziel). Was StudyMate noch nicht kann (Arbeitsblätter), zeigt sie nicht an.
 // Rahmen mit Zurück-Link, Überschrift und Live-Regionen bleibt stehen (Ansagen funktionieren,
 // der Fokus auf der Überschrift bleibt); nur der Teil darunter wechselt mit dem Zustand.
 import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
+import { READINESS_ANSWERS } from '../../../shared/progress.js';
 import { moduleLabel, modulePath } from '../../../shared/modules.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
+import { bar, formatDay, inDays, objectiveStanding, plural, testDateLink } from '../progress-parts.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
 
 export const title = 'Module';
@@ -26,6 +28,7 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {boolean} canSave
  * @property {boolean} isGuest
  * @property {string | null} examDate
+ * @property {import('../progress-parts.js').Progress | null} progress nur mit Konto oder als Gast
  */
 
 /**
@@ -124,7 +127,12 @@ export function show(root, params, { refresh = false } = {}) {
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const data = /** @type {ModuleLookup} */ (await res.json());
       if (data.state === 'ready' && data.module) {
-        showDashboard({ root, setState, data, label, signal: controller.signal, focusDate: options.focusDate ?? false, reload: load });
+        // «Set your test date» von der Fortschrittsseite führt mit #exam-date hierher. Die Sprungmarke
+        // gilt nur einmal: Sonst zöge jedes Neuzeichnen (anderer Tab, «Try again») den Fokus ins Feld
+        const fromLink = location.hash === '#exam-date';
+        if (fromLink) history.replaceState(history.state, '', location.pathname + location.search);
+        const focusDate = options.focusDate ?? fromLink;
+        showDashboard({ root, setState, data, label, signal: controller.signal, focusDate, reload: load });
       } else {
         showUnavailable(setState, data, label);
       }
@@ -145,19 +153,28 @@ export function show(root, params, { refresh = false } = {}) {
 }
 
 /**
+ * Warum es zu einem Modul nichts gibt (auch für die Fortschrittsseite).
+ * @param {ModuleLookup['state']} state
+ * @param {string} label
+ */
+export function unavailableMessage(state, label) {
+  return {
+    not_prepared: html`${label} is part of the GBC pilot, but its official description hasn't been prepared in StudyMate yet.`,
+    not_in_pilot: html`${label} isn't part of the GBC pilot yet.`,
+    unknown: html`${label} isn't on StudyMate's module list. Check the number and try again.`,
+    no_catalog: html`StudyMate's module list isn't available right now, so ${label} can't be looked up. Try again later.`,
+    ready: html``,
+  }[state];
+}
+
+/**
  * Modul ohne vorbereitete Beschreibung, ausserhalb des Pilots, unbekannt oder ohne Katalog.
  * @param {(state: PageState) => void} setState
  * @param {ModuleLookup} data
  * @param {string} label
  */
 function showUnavailable(setState, data, label) {
-  const message = {
-    not_prepared: html`${label} is part of the GBC pilot, but its official description hasn't been prepared in StudyMate yet.`,
-    not_in_pilot: html`${label} isn't part of the GBC pilot yet.`,
-    unknown: html`${label} isn't on StudyMate's module list. Check the number and try again.`,
-    no_catalog: html`StudyMate's module list isn't available right now, so ${label} can't be looked up. Try again later.`,
-    ready: html``,
-  }[data.state];
+  const message = unavailableMessage(data.state, label);
   setState({
     heading: headingText(label, data.catalogTitle),
     body: html`
@@ -168,6 +185,36 @@ function showUnavailable(setState, data, label) {
       </div>
     `,
   });
+}
+
+/**
+ * Kennzahlen oben auf dem Dashboard; dieselben Zahlen wie auf der Fortschrittsseite.
+ * @param {import('../progress-parts.js').Progress} progress
+ * @param {number} objectiveCount
+ * @param {string} progressPath Fortschrittsseite (dort steht die Formel)
+ */
+function statsContent(progress, objectiveCount, progressPath) {
+  const readiness = progress.readiness;
+  const dateLink = testDateLink(progress, '#exam-date');
+  return html`
+    <h2 class="visually-hidden" id="stats-title">Your progress</h2>
+    <ul class="stat-list">
+      <li class="stat"><span class="stat-value">${progress.overall}%</span><span class="stat-label">Overall progress</span></li>
+      <li class="stat"><span class="stat-value">${progress.answered}</span><span class="stat-label">Questions answered</span></li>
+      <li class="stat"><span class="stat-value">${progress.topicsMastered} of ${objectiveCount}</span><span class="stat-label">Topics mastered</span></li>
+      <li class="stat stat-test">
+        <span class="stat-label">Next test</span>
+        ${dateLink ?? (progress.test ? html`
+          <span class="stat-value">${inDays(progress.test.daysLeft)}</span>
+          <span class="stat-note">${formatDay(progress.test.date)}</span>
+          ${readiness.state === 'ready' ? html`
+            <span class="stat-note">Test readiness ${readiness.percent}%</span>
+            ${bar(readiness.percent ?? 0)}
+            <span class="stat-note">Based on your last ${READINESS_ANSWERS} answers.</span>
+            <a class="text-link" href="${progressPath}">How it's calculated</a>` : html`
+            <span class="stat-note">Test readiness after ${plural(READINESS_ANSWERS, 'answer', 'answers')} (${readiness.answered} so far)</span>`}` : '')}
+      </li>
+    </ul>`;
 }
 
 /**
@@ -184,6 +231,8 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
   const module = /** @type {NonNullable<ModuleLookup['module']>} */ (data.module);
   const count = module.objectives.length;
   const practicePath = modulePath(data.number, 'practice');
+  const progress = data.progress;
+  const standings = new Map((progress?.objectives ?? []).map((item) => [item.number, item]));
   const questions = data.practice?.byObjective ?? {};
   const range = examDateRange();
   // Vom Server zusammen mit dem Modul: stimmt auch, wenn der Anmeldestatus im Browser noch lädt
@@ -192,11 +241,13 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
     heading: headingText(label, module.title),
     body: html`
       <p class="module-meta">${count} learning ${count === 1 ? 'objective' : 'objectives'} · Version ${module.versionLabel}</p>
-      ${data.practice?.total ? html`
+      ${data.practice?.total || progress ? html`
         <div class="module-actions">
-          <a class="btn btn-primary btn-lg" href="${practicePath}">Start practice</a>
-        </div>` : html`
-        <p class="module-note">There are no practice questions for ${label} yet.</p>`}
+          ${data.practice?.total ? html`<a class="btn btn-primary btn-lg" href="${practicePath}">Start practice</a>` : ''}
+          ${progress ? html`<a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'progress')}">See progress</a>` : ''}
+        </div>` : ''}
+      ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
+      ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
 
       <section class="panel" aria-labelledby="objectives-title">
         <h2 class="panel-title" id="objectives-title">Learning objectives</h2>
@@ -204,9 +255,12 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
           ${module.objectives.map((objective) => html`
             <li class="objective"><span class="objective-number" aria-hidden="true">${objective.number}</span><div class="objective-body">
               <span>${objective.text}</span>
+              ${standings.has(objective.number) ? objectiveStanding(/** @type {import('../progress-parts.js').ObjectiveProgress} */ (standings.get(objective.number))) : ''}
               ${questions[String(objective.number)] ? html`<a class="text-link objective-practice" lang="en" href="${`${practicePath}?objective=${objective.number}`}">Practise<span class="visually-hidden"> objective ${objective.number}</span></a>` : ''}
             </div></li>`)}
         </ol>
+        ${progress?.objectives.some((item) => item.status === 'no_questions') ? html`
+          <p class="module-note">Learning objectives without questions count as 0% in your overall progress.</p>` : ''}
       </section>
 
       <section class="panel" aria-labelledby="test-title">
@@ -218,6 +272,7 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
               <input class="input exam-input" id="exam-date" name="examDate" type="date"
                 min="${range.min}" max="${range.max}" value="${data.examDate ?? ''}">
               <button class="btn btn-secondary" type="submit">Save date</button>
+              <button class="btn btn-ghost" type="button" data-action="remove-date" ${data.examDate ? '' : html`hidden`}>Remove date</button>
             </div>
             <p class="field-error" id="exam-date-error" role="alert"></p>
             <p class="exam-status" role="status">${data.examDate ? `Saved: test on ${formatDate(data.examDate)}.` : ''}</p>
@@ -275,7 +330,42 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
   const input = /** @type {HTMLInputElement} */ (root.querySelector('#exam-date'));
   const error = /** @type {HTMLElement} */ (root.querySelector('#exam-date-error'));
   const status = /** @type {HTMLElement} */ (root.querySelector('.exam-status'));
+  const removeButton = /** @type {HTMLButtonElement} */ (root.querySelector('[data-action="remove-date"]'));
+  const stats = root.querySelector('.module-stats');
   if (focusDate) input.focus();
+
+  // «Set your test date» in den Kennzahlen: Fokus ins Datumsfeld (der Router überlässt die
+  // Sprungmarke dem Browser, und der setzt den Fokus nicht überall)
+  stats?.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-action="set-date"]')) return;
+    event.preventDefault();
+    input.focus();
+  });
+
+  /** Kennzahlen nach einem neuen Datum neu holen (Tage bis zum Test, Test readiness). Nur die
+   * Antwort auf die letzte Anfrage zählt: Zwei schnelle Speicherungen dürfen sich nicht überholen. */
+  let statsRequest = 0;
+  const refreshStats = async () => {
+    if (!stats) return;
+    const request = ++statsRequest;
+    try {
+      const res = await fetch(`/api/modules/${data.number}`, { cache: 'no-store', signal });
+      if (!res.ok) return;
+      const fresh = /** @type {ModuleLookup} */ (await res.json());
+      if (fresh.progress && !signal.aborted && request === statsRequest) renderHtml(stats, statsContent(fresh.progress, count, modulePath(data.number, 'progress')));
+    } catch {
+      // Die Kennzahlen bleiben dann beim alten Stand; das Datum selbst ist gespeichert
+    }
+  };
+
+  removeButton.addEventListener('click', () => {
+    // Während eine Speicherung läuft, ginge das Entfernen verloren: dann nichts tun
+    if (busy) return;
+    // Fokus vorher ins Feld: Der Knopf verschwindet nach dem Entfernen
+    input.value = '';
+    input.focus();
+    form.requestSubmit();
+  });
   let saved = data.examDate;
   let busy = false;
 
@@ -327,6 +417,8 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
       if (!res.ok) throw new Error(`Status ${res.status}`);
       status.textContent = examDate ? `Saved: test on ${formatDate(examDate)}.` : 'Test date removed.';
       saved = examDate;
+      removeButton.hidden = saved === null;
+      void refreshStats();
     } catch {
       if (!signal.aborted) showError("The date couldn't be saved. Check your connection and try again.");
     } finally {

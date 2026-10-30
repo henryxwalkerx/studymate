@@ -281,6 +281,7 @@ export function show(root, params) {
           </ul>` : ''}
         <div class="practice-actions">
           <button class="btn btn-primary" type="button" data-action="again">Practise again</button>
+          <a class="btn btn-secondary" href="${modulePath(number, 'progress')}">See my progress</a>
           <a class="text-link" href="${modulePath(number)}">Back to module</a>
         </div>
       </section>

@@ -6,6 +6,7 @@ import { isValidExamDate } from '../shared/exam-date.js';
 import { officialModuleUrl } from './modules/catalog.js';
 import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
+import { moduleProgress } from './practice/progress.js';
 import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 
@@ -174,6 +175,7 @@ export async function handleApi(app, req, res, url) {
       const number = match[1];
       const { state, entry, module } = lookupModule(app, number);
       const user = await currentUser(app, req, res);
+      const examDate = user ? getExamDate(app.db, user.id, number) : null;
       return sendJson(res, 200, {
         number,
         state,
@@ -190,7 +192,11 @@ export async function handleApi(app, req, res, url) {
         practice: module && entry ? questionCounts(app.db, { number, version: entry.version }) : null,
         canSave: Boolean(user),
         isGuest: Boolean(user?.isGuest),
-        examDate: user ? getExamDate(app.db, user.id, number) : null,
+        examDate,
+        // Fortschritt aus dem Antwortprotokoll; Dashboard und Fortschrittsseite zeigen dieselben Zahlen
+        progress: user && module && entry ? moduleProgress(app.db, {
+          userId: user.id, number, version: entry.version, objectives: module.objectives.map((item) => item.number), examDate,
+        }) : null,
       });
     }
 

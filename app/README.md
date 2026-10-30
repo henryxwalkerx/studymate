@@ -43,7 +43,15 @@ Die Lernregeln stehen in `shared/practice-engine.js`:
 - «Gemeistert» nach zwei richtigen Antworten in verschiedenen Runden; die frühere muss ganz beendet sein (abgebrochene zählen nicht). Ein Fehler stuft eine Stufe zurück.
 - Pro Person und Modul gibt es höchstens eine offene Runde: gleiche Auswahl geht weiter, eine andere bricht die offene ab.
 - Lernfluss kennt nur eine Sitzung im Browser; StudyMate nimmt die letzten 12 Stunden als Sitzung. Nur Fehler daraus ordnen die Runde, und nur eine dort eben gesehene Lösung sperrt den Aufstieg.
-- Gemeisterte Fragen kommen wie in Lernfluss nicht mehr vor. Ob sie zur Auffrischung wiederkommen sollen (dann greift die Rückstufung auch dort), ist noch offen.
+- Gemeisterte Fragen kommen 7 Tage nach der letzten Antwort zur Auffrischung wieder, höchstens 2 pro Runde; ist alles gemeistert, besteht eine Runde nur aus den fälligen. Die Rückstufung greift auch dort.
+- «I don't know» zählt als falsch und zeigt die Erklärung.
+
+Der Fortschritt kommt ganz aus dem Antwortprotokoll; die Regeln stehen in `shared/progress.js`:
+
+- Stand pro Handlungsziel: Anteil seiner Fragen, die gemeistert sind; «mastered» ab 80 %. Overall progress ist der Mittelwert über alle Handlungsziele (ohne Fragen: 0 %), «Topics mastered» die Zahl der gemeisterten.
+- Test readiness = Overall progress × Anteil richtiger unter den letzten 20 Antworten im Modul, nur mit Prüfungsdatum (heute oder später) und ab 20 Antworten. Die Seite zeigt die Formel, keine Prognose.
+- Tage in Folge: Tage mit mindestens einer Antwort, über alle Module, Kalender Europe/Zurich. Ohne Antwort heute zählt die Serie bis gestern.
+- Alle Prozente sind abgerundet.
 
 ## Regeln
 

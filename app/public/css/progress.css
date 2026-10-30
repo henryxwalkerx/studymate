@@ -1,0 +1,340 @@
+/* =========================================================
+   StudyMate – Fortschritt (Dashboard-Kennzahlen und Fortschrittsseite)
+   Balken und Ring sind SVG mit Breiten als Attribut (die CSP verbietet style="…").
+   ========================================================= */
+
+/* ---------- Kennzahlen ---------- */
+
+.module-stats,
+.progress-stats {
+  margin-top: 24px;
+}
+
+.stat-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
+
+.stat-value {
+  color: var(--text-strong);
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.stat-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Nächster Test / Test readiness: Akzentfläche wie im Prototyp */
+.stat-test {
+  border-color: transparent;
+  background: var(--primary-soft);
+}
+
+/* Dashboard auf dem Handy: drei kleine Kennzahlen in einer Reihe, darunter der nächste Test über
+   die ganze Breite (er hat am meisten Text) */
+.module-stats .stat-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.module-stats .stat {
+  padding: 12px 10px 10px;
+}
+
+.module-stats .stat-value {
+  font-size: 1.3rem;
+}
+
+.module-stats .stat-label {
+  font-size: 0.8rem;
+}
+
+.module-stats .stat-test {
+  grid-column: 1 / -1;
+}
+
+.stat-test .stat-label,
+.stat-test .stat-note {
+  color: var(--text-strong);
+}
+
+.stat-test .text-link {
+  align-self: flex-start;
+}
+
+.stat-test .bar {
+  margin-top: 6px;
+}
+
+/* ---------- Balken ---------- */
+
+.bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.bar-track {
+  fill: var(--surface-2);
+}
+
+.stat-test .bar-track {
+  fill: var(--surface);
+}
+
+.bar-fill {
+  fill: var(--primary);
+}
+
+.bar-success .bar-fill {
+  fill: var(--success);
+}
+
+/* ---------- Stand pro Handlungsziel ---------- */
+
+.objective-progress {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  -webkit-hyphens: manual;
+  hyphens: manual;
+}
+
+.objective-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-chip {
+  padding: 2px 10px;
+}
+
+.status-in_progress {
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.status-mastered {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.objective-added {
+  color: var(--amber-text);
+  background: var(--amber-soft);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 0.9rem;
+}
+
+/* ---------- Fortschrittsseite ---------- */
+
+.progress-grid {
+  display: grid;
+  gap: 0 24px;
+}
+
+.panel-note {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.panel-note + * {
+  margin-top: 16px;
+}
+
+/* Woche: sieben Säulen, die Zahl darüber, der Tag darunter */
+.week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-day {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.week-count {
+  min-height: 1.4em;
+  color: var(--text-strong);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-bar {
+  display: block;
+  width: 100%;
+  max-width: 40px;
+  height: 120px;
+  border-radius: 8px 8px 4px 4px;
+}
+
+.week-bar-track {
+  fill: var(--surface-2);
+}
+
+.week-bar-fill {
+  fill: var(--success);
+}
+
+.is-today .week-bar-fill {
+  fill: var(--primary);
+}
+
+/* Künftige Tage: nur ein gestrichelter Rahmen statt einer Säule */
+.is-future .week-bar {
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+
+.is-future .week-bar-track {
+  fill: transparent;
+}
+
+.week-name {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.is-today .week-name {
+  color: var(--primary-text);
+  font-weight: 800;
+}
+
+/* Test readiness: Ring mit Zahl, daneben Tage bis zum Test */
+.gauge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+
+.gauge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  flex: none;
+}
+
+.gauge svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.gauge-track,
+.gauge-fill {
+  fill: none;
+  stroke-width: 14;
+}
+
+.gauge-track {
+  stroke: var(--surface-2);
+}
+
+.gauge-fill {
+  stroke: var(--success);
+  stroke-linecap: round;
+}
+
+.gauge-value {
+  position: relative;
+  color: var(--text-strong);
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-text {
+  min-width: 0;
+}
+
+.gauge-days {
+  color: var(--text-strong);
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.readiness-formula {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 720px) {
+  .stat-list,
+  .module-stats .stat-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .module-stats .stat {
+    padding: 14px 14px 12px;
+  }
+
+  .module-stats .stat-test {
+    grid-column: auto;
+  }
+
+  .stat-value,
+  .module-stats .stat-value {
+    font-size: 1.9rem;
+  }
+
+  .module-stats .stat-label {
+    font-size: 0.9rem;
+  }
+}
+
+@media (min-width: 900px) {
+  .progress-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
