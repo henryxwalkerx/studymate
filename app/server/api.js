@@ -1,14 +1,18 @@
 // Eigene API unter /api/ (die Anmeldung unter /api/auth/ beantwortet Better Auth).
 // Schreibzugriffe verlangen die eigene Origin (CSRF) und JSON; Antworten sind nie zwischengespeichert.
+import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 import { fromNodeHeaders } from 'better-auth/node';
 import { z } from 'zod';
 import { isValidExamDate } from '../shared/exam-date.js';
+import { MAX_SHEET_BYTES, cleanSheetName, kindFromName } from '../shared/sheets.js';
 import { officialModuleUrl } from './modules/catalog.js';
 import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
 import { moduleProgress } from './practice/progress.js';
 import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
+import { SHEET_MIME, SheetError, deleteSheet, getSheet, listSheets, receiveSheet } from './sheets/store.js';
 
 const MAX_JSON_BODY = 16 * 1024;
 const MODULE_PATH = /^\/api\/modules\/([1-9]\d{2})$/;
@@ -17,6 +21,9 @@ const EXAM_DATE_PATH = /^\/api\/my-modules\/([1-9]\d{2})\/exam-date$/;
 const ROUNDS_PATH = '/api/practice/rounds';
 const ROUND_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})$/;
 const ANSWERS_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/answers$/;
+const SHEETS_PATH = '/api/sheets';
+const SHEET_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})$/;
+const SHEET_FILE_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/file$/;
 
 const ExamDateBody = z.object({ examDate: z.string().nullable() }).strict();
 
@@ -40,6 +47,7 @@ const AnswerBody = z.object({
  * @property {string[]} trustedOrigins
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./modules/catalog.js').Catalog} catalog
+ * @property {string} uploadsDir Ablage der Arbeitsblätter
  * @property {() => number} [random] Zufall fürs Üben; ohne Angabe Math.random
  */
 
@@ -134,6 +142,95 @@ function lookupModule(app, number) {
   if (!entry.pilot) return { state: 'not_in_pilot', entry, module: null };
   const module = getModule(app.db, number, entry.version);
   return { state: module ? 'ready' : 'not_prepared', entry, module };
+}
+
+/**
+ * Content-Disposition für einen Download: ASCII-Name als Rückfall, dazu der echte Name (RFC 6266).
+ * @param {string} name
+ */
+export function attachmentHeader(name) {
+  const ascii = name.replace(/[^ -~]|["\\%]/g, '_');
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/** Personen, deren Upload gerade läuft: höchstens einer gleichzeitig (Platz auf der Platte) */
+const uploading = new Set();
+
+/**
+ * Nimmt ein Arbeitsblatt entgegen: Der Body ist die Datei, der Name steht kodiert im Header
+ * X-Sheet-Name. Name, Art und angekündigte Grösse werden geprüft, bevor ein Byte gelesen wird.
+ * Abgelehnte Bodies bis 20 MiB liest Node danach selbst zu Ende: So kommt die Antwort beim
+ * Browser an, statt dass die Verbindung mitten im Senden abbricht. Nur ohne Länge oder bei
+ * mehr als 20 MiB wird die Verbindung geschlossen.
+ * @param {ApiContext} app
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {string} userId
+ * @param {{ number: string, version: number }} module
+ */
+async function uploadSheet(app, req, res, userId, module) {
+  let rawName;
+  try {
+    rawName = decodeURIComponent(String(req.headers['x-sheet-name'] ?? ''));
+  } catch {
+    return sendJson(res, 400, { error: 'invalid_name' });
+  }
+  const name = cleanSheetName(rawName);
+  if (!name) return sendJson(res, 400, { error: 'invalid_name' });
+  const kind = kindFromName(name);
+  if (!kind) return sendJson(res, 415, { error: 'unsupported_type' });
+  if (req.headers['transfer-encoding'] !== undefined || req.headers['content-length'] === undefined) {
+    res.setHeader('Connection', 'close');
+    return sendJson(res, 411, { error: 'length_required' });
+  }
+  const declaredSize = Number(req.headers['content-length']);
+  if (declaredSize === 0) return sendJson(res, 400, { error: 'empty' });
+  if (declaredSize > MAX_SHEET_BYTES) {
+    res.setHeader('Connection', 'close');
+    return sendJson(res, 413, { error: 'too_large' });
+  }
+  if (uploading.has(userId)) return sendJson(res, 409, { error: 'upload_in_progress' });
+  uploading.add(userId);
+  try {
+    const sheet = await receiveSheet(app.db, req, { uploadsDir: app.uploadsDir, userId, ...module, name, kind, declaredSize });
+    return sendJson(res, 201, { sheet });
+  } catch (error) {
+    if (error instanceof SheetError) {
+      if (error.status === 413) res.setHeader('Connection', 'close');
+      return sendJson(res, error.status, { error: error.code, ...error.details });
+    }
+    // Abgebrochen (Browser schliesst, «Cancel upload»): kein Serverfehler, die Teildatei ist weg
+    if (req.destroyed || /** @type {NodeJS.ErrnoException} */ (error).code === 'ECONNRESET') return void res.destroy();
+    throw error;
+  } finally {
+    uploading.delete(userId);
+  }
+}
+
+/**
+ * Datei eines Blatts, nur als Download. Eigene, strengere CSP, falls ein Browser sie doch anzeigt.
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {{ file: string, name: string, kind: import('../shared/sheets.js').SheetKind }} sheet
+ */
+function sendSheetFile(req, res, sheet) {
+  let size;
+  try {
+    size = fs.statSync(sheet.file).size;
+  } catch {
+    return sendJson(res, 404, { error: 'sheet_not_found' });
+  }
+  res.writeHead(200, {
+    'Content-Type': SHEET_MIME[sheet.kind],
+    'Content-Length': size,
+    'Content-Disposition': attachmentHeader(sheet.name),
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cache-Control': 'no-store',
+  });
+  if (req.method === 'HEAD') return void res.end();
+  // pipeline schliesst die Datei auch, wenn der Download abbricht
+  pipeline(fs.createReadStream(sheet.file), res, () => {});
 }
 
 /**
@@ -282,6 +379,41 @@ export async function handleApi(app, req, res, url) {
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       const { status, body } = answerRound(app.db, { userId: user.id, roundId: match[1], ...parsed.data, random: app.random });
       return sendJson(res, status, body);
+    }
+
+    // Arbeitsblätter, nur mit Konto (Gäste laden nichts hoch): auflisten und hochladen
+    if (url.pathname === SHEETS_PATH) {
+      if (!isRead && req.method !== 'POST') return methodNotAllowed(res, 'GET, HEAD, POST');
+      const number = url.searchParams.get('module') ?? '';
+      if (!/^[1-9]\d{2}$/.test(number)) return sendJson(res, 400, { error: 'invalid_module' });
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      if (user.isGuest) return sendJson(res, 403, { error: 'account_required' });
+      const { state, entry } = lookupModule(app, number);
+      if (state !== 'ready' || !entry) return sendJson(res, 404, { error: 'module_not_ready' });
+      const module = { number, version: entry.version };
+      if (isRead) return sendJson(res, 200, { sheets: listSheets(app.db, user.id, number), version: entry.version });
+      return await uploadSheet(app, req, res, user.id, module);
+    }
+
+    match = SHEET_FILE_PATH.exec(url.pathname);
+    if (match) {
+      if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      // Fremde, unbekannte und Gast-Anfragen sehen gleich aus
+      const sheet = user.isGuest ? null : getSheet(app.db, app.uploadsDir, user.id, match[1]);
+      if (!sheet) return sendJson(res, 404, { error: 'sheet_not_found' });
+      return sendSheetFile(req, res, sheet);
+    }
+
+    match = SHEET_PATH.exec(url.pathname);
+    if (match) {
+      if (req.method !== 'DELETE') return methodNotAllowed(res, 'DELETE');
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      if (user.isGuest || !deleteSheet(app.db, app.uploadsDir, user.id, match[1])) return sendJson(res, 404, { error: 'sheet_not_found' });
+      return sendJson(res, 200, { ok: true });
     }
 
     return sendJson(res, 404, { error: 'not_found' });

@@ -20,6 +20,7 @@ import { createDevMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
 import { loadCatalog } from './server/modules/catalog.js';
 import { loadAuthSecret } from './server/secret.js';
+import { sweepOrphanFiles } from './server/sheets/store.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
@@ -154,6 +155,7 @@ function sendFile(req, res, file) {
  * @property {string} origin z. B. http://127.0.0.1:4100
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./server/modules/catalog.js').Catalog} catalog
+ * @property {string} uploadsDir Ablage der Arbeitsblätter
  * @property {() => number} [random] Zufall fürs Üben (Auswahl, Mischen); nur Tests und Demo setzen ihn
  */
 
@@ -281,6 +283,8 @@ export async function startServer(config, overrides = {}) {
   const secret = loadAuthSecret(config);
   const db = openDatabase(config.dbFile);
   migrate(db, MIGRATIONS);
+  // Reste abgebrochener Uploads und Dateien gelöschter Konten (vor dem ersten Upload)
+  sweepOrphanFiles(db, config.uploadsDir);
 
   /** @type {((req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>) | null} */
   let handler = null;
@@ -306,7 +310,8 @@ export async function startServer(config, overrides = {}) {
     console.warn(`Kein Modulkatalog unter ${config.catalogFile}: Module lassen sich nicht nachschlagen. Zuerst: node tools/build-catalog.js`);
   }
   handler = createRequestHandler({
-    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog, random: overrides.random,
+    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog,
+    uploadsDir: config.uploadsDir, random: overrides.random,
   });
 
   const cleanup = () => {

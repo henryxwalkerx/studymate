@@ -14,6 +14,7 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {string} host
  * @property {'development' | 'production'} mode
  * @property {string} dbFile
+ * @property {string} uploadsDir Ablage der Arbeitsblätter (Standard: neben der Datenbank)
  * @property {string} secretFile Ablage des Entwicklungs-Secrets
  * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
  * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
@@ -38,11 +39,13 @@ export function readConfig(env) {
     throw new Error(`StudyMate lauscht vorerst nur lokal (${LOOPBACK_HOSTS.join(', ')}), nicht an ${host}.`);
   }
   const mode = env.STUDYMATE_MODE === 'production' ? 'production' : 'development';
+  const dbFile = path.resolve(env.STUDYMATE_DB ?? path.join(APP_DIR, 'var', 'studymate.db'));
   return {
     port,
     host,
     mode,
-    dbFile: path.resolve(env.STUDYMATE_DB ?? path.join(APP_DIR, 'var', 'studymate.db')),
+    dbFile,
+    uploadsDir: path.resolve(env.STUDYMATE_UPLOADS ?? path.join(path.dirname(dbFile), 'uploads')),
     secretFile: path.join(APP_DIR, 'var', 'auth-secret'),
     authSecret: env.BETTER_AUTH_SECRET,
     devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,

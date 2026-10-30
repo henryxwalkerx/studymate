@@ -2,7 +2,7 @@
 // für alle anderen Pfade ohne Dateiendung die App mit Status 404 (echte 404, kein Soft-404).
 // Der Router im Browser nutzt dieselbe Tabelle.
 
-/** @typedef {'home' | 'login' | 'loginConfirm' | 'module' | 'practice' | 'progress'} RouteName */
+/** @typedef {'home' | 'login' | 'loginConfirm' | 'module' | 'practice' | 'progress' | 'sheets'} RouteName */
 /** @typedef {{ name: RouteName, params: Record<string, string> }} RouteMatch */
 
 /** @type {Array<{ name: RouteName, pattern: RegExp }>} */
@@ -17,6 +17,8 @@ const ROUTES = [
   { name: 'practice', pattern: /^\/module\/(?<id>[1-9]\d{2})\/practice$/ },
   // Fortschritt in einem Modul
   { name: 'progress', pattern: /^\/module\/(?<id>[1-9]\d{2})\/progress$/ },
+  // Arbeitsblätter eines Moduls («Scan a worksheet», «My sheets»)
+  { name: 'sheets', pattern: /^\/module\/(?<id>[1-9]\d{2})\/files$/ },
 ];
 
 /**

@@ -194,4 +194,28 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'Arbeitsblätter',
+    up: (db) => db.exec(`
+      -- Hochgeladene Arbeitsblätter, privat pro Person (nur Konten, keine Gäste). Die Datei liegt
+      -- unter <uploads>/<user_id>/<id>. status: received, bis das Lesen angeschlossen ist (Schritt
+      -- 10); die übrigen Werte sind für die Verarbeitung dort schon vorgesehen.
+      CREATE TABLE sheet (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
+        module_number TEXT NOT NULL CHECK (length(module_number) = 3),
+        module_version INTEGER NOT NULL CHECK (module_version >= 1),
+        file_name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('pdf', 'docx', 'text', 'image')),
+        size INTEGER NOT NULL CHECK (size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('received', 'reading', 'matching', 'writing', 'ready', 'failed')),
+        error TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, module_number, module_version, sha256)
+      ) STRICT;
+      CREATE INDEX sheet_user_module ON sheet (user_id, module_number, module_version);
+    `),
+  },
 ];

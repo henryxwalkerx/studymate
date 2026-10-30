@@ -1,7 +1,7 @@
 // Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Fortschritt (mit Konto
 // oder als Gast), Prüfungsdatum und Quelle. Solange das Laden dauert, steht «Looking up M123» da;
 // künstliche Wartezeiten gibt es nicht. Üben bietet die Seite nur an, wo es Fragen gibt (fürs ganze
-// Modul und pro Handlungsziel). Was StudyMate noch nicht kann (Arbeitsblätter), zeigt sie nicht an.
+// Modul und pro Handlungsziel). «Scan a worksheet» führt zu den Arbeitsblättern (nur mit Konto).
 // Rahmen mit Zurück-Link, Überschrift und Live-Regionen bleibt stehen (Ansagen funktionieren,
 // der Fokus auf der Überschrift bleibt); nur der Teil darunter wechselt mit dem Zustand.
 import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
@@ -241,11 +241,11 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
     heading: headingText(label, module.title),
     body: html`
       <p class="module-meta">${count} learning ${count === 1 ? 'objective' : 'objectives'} · Version ${module.versionLabel}</p>
-      ${data.practice?.total || progress ? html`
-        <div class="module-actions">
-          ${data.practice?.total ? html`<a class="btn btn-primary btn-lg" href="${practicePath}">Start practice</a>` : ''}
-          ${progress ? html`<a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'progress')}">See progress</a>` : ''}
-        </div>` : ''}
+      <div class="module-actions">
+        ${data.practice?.total ? html`<a class="btn btn-primary btn-lg" href="${practicePath}">Start practice</a>` : ''}
+        ${progress ? html`<a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'progress')}">See progress</a>` : ''}
+        <a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'files')}">Scan a worksheet</a>
+      </div>
       ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
       ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
 

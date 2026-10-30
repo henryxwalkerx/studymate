@@ -53,6 +53,13 @@ Der Fortschritt kommt ganz aus dem Antwortprotokoll; die Regeln stehen in `share
 - Tage in Folge: Tage mit mindestens einer Antwort, über alle Module, Kalender Europe/Zurich. Ohne Antwort heute zählt die Serie bis gestern.
 - Alle Prozente sind abgerundet.
 
+## Arbeitsblätter
+
+- Nur mit Konto (Gäste laden nichts hoch). Erlaubt sind PDF, DOCX, Fotos und Text bis 20 MB; der Server erkennt den Typ am Inhalt, nicht nur an der Endung.
+- Fotos bringt der Browser vor dem Hochladen auf höchstens 2576 px und speichert sie als JPEG neu; dabei fallen EXIF- und GPS-Daten weg.
+- Die Dateien liegen privat in `var/uploads/<Konto>/` (nur für dich lesbar, nicht im Repository), höchstens 300 MB pro Konto. Herunterladen geht nur als Download, Löschen entfernt Eintrag und Datei.
+- Gelesen werden die Blätter noch nicht; das kommt mit Schritt 10. Die Liste sagt das bei jedem Blatt.
+
 ## Regeln
 
 - Die echten Lernfluss-Daten (`../data/`) öffnet kein Werkzeug. Tests starten Lernfluss nur mit synthetischen Daten in einem Temp-Ordner, und nur, wenn der Lernfluss-Code byte-gleich zum Tag `lernfluss-1.0` ist.

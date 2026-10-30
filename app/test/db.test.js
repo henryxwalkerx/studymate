@@ -113,7 +113,7 @@ test('Migration 4: Antworten überstehen den Umbau, «I don\'t know» ist nur al
       INSERT INTO round_item (round_id, position, question_id, is_retry, option_order) VALUES ('r', 0, 1, 0, '[0,1,2,3]');
       INSERT INTO answer (user_id, client_id, round_id, position, question_id, chosen_option, correct, stage_before, stage_after,
         repeat_added, answered_at) VALUES ('u', 'c', 'r', 0, 1, 2, 0, 0, 0, 0, 't');`);
-    assert.deepEqual(migrate(db, MIGRATIONS), [4]);
+    assert.deepEqual(migrate(db, MIGRATIONS.slice(0, 4)), [4]);
     assert.deepEqual({ ...db.prepare('SELECT client_id, chosen_option, correct FROM answer').get() }, { client_id: 'c', chosen_option: 2, correct: 0 });
     assert.equal(Number(db.prepare('SELECT is_review FROM round_item').get()?.is_review), 0);
     const insert = db.prepare(`INSERT INTO answer (user_id, client_id, round_id, position, question_id, chosen_option, correct, stage_before,

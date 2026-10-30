@@ -36,6 +36,9 @@ export const GUEST_DATA_MERGES = {
       familiar_round = CASE WHEN excluded.stage > question_state.stage THEN excluded.familiar_round ELSE question_state.familiar_round END,
       misses = question_state.misses + excluded.misses,
       updated_at = max(question_state.updated_at, excluded.updated_at)`,
+  // Gäste laden keine Arbeitsblätter hoch (F8, die API lehnt das ab): nichts zu übernehmen. Gäbe
+  // es doch Zeilen, lägen ihre Dateien im Ordner des Gasts; umhängen ginge dann nicht.
+  sheet: 'SELECT ?1, ?2 WHERE 0',
 };
 
 export const GUEST_RETENTION_DAYS = 30;

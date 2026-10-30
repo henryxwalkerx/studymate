@@ -1,0 +1,171 @@
+/* =========================================================
+   StudyMate – Arbeitsblätter («Scan a worksheet», «Your sheets»)
+   ========================================================= */
+
+/* Ablagefläche: Das Dateifeld ist unsichtbar, die ganze Fläche ist sein Label */
+.drop-zone {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 32px 16px;
+  border: 2px dashed var(--border-control);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease);
+}
+
+.drop-zone:hover,
+.drop-zone.is-hot {
+  background: var(--primary-soft);
+}
+
+/* Fokus liegt auf dem versteckten Feld: Der Rahmen erscheint auf der ganzen Fläche */
+.drop-zone:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.drop-zone.is-busy {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.drop-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.drop-title {
+  color: var(--text-strong);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.drop-hint {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.sheets-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* Fortschritt beim Hochladen; die Prozentzahl steht als Text daneben */
+.upload-progress {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.upload-name {
+  color: var(--text-strong);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.upload-percent {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Liste ---------- */
+
+.sheet-section {
+  margin-top: 32px;
+}
+
+.sheet-empty {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.sheet-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheet {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.sheet-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+
+.sheet-body {
+  min-width: 0;
+}
+
+.sheet-name {
+  color: var(--text-strong);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sheet-meta,
+.sheet-state {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.sheet-confirm {
+  margin-top: 8px;
+}
+
+.sheet-confirm .sheet-actions {
+  margin: 8px 0 6px;
+  gap: 8px;
+}
+
+@media (min-width: 720px) {
+  .drop-zone {
+    padding: 44px 24px;
+  }
+
+  .sheet {
+    padding: 16px 20px 10px;
+  }
+}
