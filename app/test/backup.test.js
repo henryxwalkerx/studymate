@@ -112,6 +112,19 @@ test('createBackup: neuer Ordner mit Datenbank, Ablage und manifest.json; Ordner
   assert.deepEqual(fs.readdirSync(second.dir).sort(), ['manifest.json', 'studymate.db']);
 });
 
+test('createBackup: Eine ältere Datenbank (Schema 3, noch ohne Arbeitsblätter) lässt sich sichern, ohne sie zu migrieren', async () => {
+  const dir = fs.mkdtempSync(path.join(scratch, 'old-'));
+  const db = openDatabase(path.join(dir, 'old.db'));
+  db.exec('CREATE TABLE "user" (id TEXT PRIMARY KEY)');
+  migrate(db, MIGRATIONS.slice(0, 3));
+  db.exec(`INSERT INTO "user" (id) VALUES ('u1')`);
+  const { dir: target, manifest } = await createBackup({ db, uploadsDir: path.join(dir, 'uploads'), targetDir: path.join(dir, 'backups') });
+  assert.deepEqual([manifest.schemaVersion, manifest.users, manifest.sheets, manifest.files], [3, 1, 0, 0]);
+  assert.equal(Number(db.prepare('PRAGMA user_version').get()?.user_version), 3, 'nicht migriert');
+  assert.ok(fs.existsSync(path.join(target, 'manifest.json')));
+  db.close();
+});
+
 test('restoreBackup: ersetzt Datenbank und Ablage, legt die bisherigen beiseite; ältere Schemas gehen, neuere nicht', async () => {
   const setup = smallSetup('direkt');
   const { dir } = await createBackup({ db: setup.db, uploadsDir: setup.uploadsDir, targetDir: setup.backups });

@@ -62,11 +62,14 @@ export async function createBackup({ db, uploadsDir, targetDir, now = new Date()
   await backup(db, path.join(dir, 'studymate.db'));
   if (fs.existsSync(uploadsDir)) fs.cpSync(uploadsDir, path.join(dir, 'uploads'), { recursive: true });
   const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
+  // Auch ältere Datenbanken (vor den Arbeitsblättern) lassen sich sichern
+  const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map((row) => String(row.name)));
+  const count = (/** @type {string} */ table) => (tables.has(table) ? Number(db.prepare(`SELECT count(*) AS n FROM "${table}"`).get()?.n) : 0);
   const manifest = {
     createdAt: now.toISOString(),
     schemaVersion: schema,
-    users: Number(db.prepare('SELECT count(*) AS n FROM "user"').get()?.n),
-    sheets: Number(db.prepare('SELECT count(*) AS n FROM sheet').get()?.n),
+    users: count('user'),
+    sheets: count('sheet'),
     files: countFiles(path.join(dir, 'uploads')),
   };
   fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
