@@ -6,6 +6,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { z } from 'zod';
 import { isValidExamDate } from '../shared/exam-date.js';
 import { MAX_SHEET_BYTES, cleanSheetName, kindFromName } from '../shared/sheets.js';
+import { zurichDay } from '../shared/progress.js';
 import { officialModuleUrl } from './modules/catalog.js';
 import { emailForSignInLink } from './sign-in-links.js';
 import { getExamDate, getModule, listMyModules, setExamDate, touchMyModule } from './modules/store.js';
@@ -15,6 +16,7 @@ import { answerRound, findOpenRound, loadRound, roundView, startRound } from './
 import { SHEET_MIME, SheetError, deleteSheet, getSheet, listSheets, receiveSheet } from './sheets/store.js';
 import { aiUsable, exerciseStatus, startExercises } from './ai/exercises.js';
 import { enqueueSheet, requeueSheet } from './sheets/process.js';
+import { deleteUser, exportUserData } from './account.js';
 
 const MAX_JSON_BODY = 16 * 1024;
 const MODULE_PATH = /^\/api\/modules\/([1-9]\d{2})$/;
@@ -34,6 +36,8 @@ export const EXERCISE_STARTS_PER_DAY = 5;
 /** So oft darf dasselbe Modul in 24 Stunden geschrieben werden, von allen zusammen: Ein Ziel, das
  * immer scheitert, kann so das gemeinsame Tagesbudget nicht aufbrauchen */
 export const EXERCISE_STARTS_PER_TARGET = 3;
+
+const DeleteAccountBody = z.object({ confirm: z.literal(true) }).strict();
 
 const ReportBody = z.object({
   position: z.number().int().min(0).max(10_000),
@@ -286,6 +290,38 @@ export async function handleApi(app, req, res, url) {
       });
     }
 
+    // Auskunft: alles, was StudyMate über die Person speichert, als JSON-Download (Konto oder Gast)
+    if (url.pathname === '/api/account/export') {
+      if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      const data = exportUserData(app.db, user.id);
+      if (!data) return sendJson(res, 404, { error: 'not_found' });
+      const body = JSON.stringify(data, null, 2);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Content-Disposition': attachmentHeader(`studymate-data-${zurichDay(new Date())}.json`),
+        'Cache-Control': 'no-store',
+      });
+      return void res.end(req.method === 'HEAD' ? undefined : body);
+    }
+
+    // «Delete my account»: nur für Konten (Gäste: «Leave guest mode»), mit ausdrücklicher Bestätigung
+    if (url.pathname === '/api/account/delete') {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      const parsed = DeleteAccountBody.safeParse(await readJsonBody(req));
+      if (!parsed.success) return sendJson(res, 400, { error: 'confirmation_required' });
+      const user = await currentUser(app, req, res);
+      if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
+      if (user.isGuest) return sendJson(res, 403, { error: 'account_required' });
+      // Erst abmelden (Cookie weg), dann löschen; alles Weitere folgt über die Datenbank
+      const { headers } = await app.auth.api.signOut({ headers: fromNodeHeaders(req.headers), returnHeaders: true });
+      for (const cookie of headers?.getSetCookie?.() ?? []) res.appendHeader('Set-Cookie', cookie);
+      deleteUser(app.db, app.uploadsDir, user.id);
+      return sendJson(res, 200, { ok: true });
+    }
+
     // Für welche Adresse gilt dieser Link? (Token im Body, nie in der URL)
     if (url.pathname === '/api/sign-in-link') {
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
@@ -450,9 +486,12 @@ export async function handleApi(app, req, res, url) {
       if (!round) return sendJson(res, 404, { error: 'round_not_found' });
       // Nur Beantwortetes: Vorher wäre eine Meldung ein Weg, die Frage ohne Antwort zu überspringen
       const item = app.db.prepare(`
-        SELECT a.question_id FROM answer a WHERE a.round_id = ? AND a.position = ? AND a.user_id = ?
+        SELECT a.question_id, q.owner_user_id FROM answer a JOIN question q ON q.id = a.question_id
+        WHERE a.round_id = ? AND a.position = ? AND a.user_id = ?
       `).get(round.id, parsed.data.position, user.id);
       if (!item) return sendJson(res, 404, { error: 'not_answered' });
+      // Fragen aus eigenen Blättern sind privat: keine Meldung ans Team (sie sähe den Blattinhalt)
+      if (item.owner_user_id !== null) return sendJson(res, 400, { error: 'not_reportable' });
       app.db.prepare(`
         INSERT INTO report (user_id, question_id, reason, created_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (user_id, question_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at, resolved_at = NULL

@@ -2,12 +2,13 @@
 // für alle anderen Pfade ohne Dateiendung die App mit Status 404 (echte 404, kein Soft-404).
 // Der Router im Browser nutzt dieselbe Tabelle.
 
-/** @typedef {'home' | 'login' | 'loginConfirm' | 'module' | 'practice' | 'progress' | 'sheets'} RouteName */
+/** @typedef {'home' | 'login' | 'loginConfirm' | 'module' | 'practice' | 'progress' | 'sheets' | 'privacy'} RouteName */
 /** @typedef {{ name: RouteName, params: Record<string, string> }} RouteMatch */
 
 /** @type {Array<{ name: RouteName, pattern: RegExp }>} */
 const ROUTES = [
   { name: 'home', pattern: /^\/$/ },
+  { name: 'privacy', pattern: /^\/privacy$/ },
   { name: 'login', pattern: /^\/login$/ },
   // Ziel des Anmeldelinks; das Token steht im Fragment (#token=…) und erreicht den Server nie
   { name: 'loginConfirm', pattern: /^\/login\/confirm$/ },

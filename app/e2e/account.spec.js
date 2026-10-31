@@ -222,8 +222,13 @@ test('«Guest» per Tastatur: Tab, Enter klappt auf, Tab in den Bereich, Escape 
   // Leertaste klappt ebenfalls auf; wer mit Tab hinausgeht, schliesst den Bereich (er verdeckt sonst die Seite)
   await page.keyboard.press('Space');
   await expect(panel).toBeVisible();
+  // Im Bereich: «Sign in», «Leave guest mode», «Download my data», «Privacy»; danach hinaus
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('link', { name: 'Download my data' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('link', { name: 'Privacy' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator('#account .topbar-signin')).toBeFocused();
   await expect(panel).toBeHidden();
@@ -469,6 +474,12 @@ test('Konto: Kürzel, Adresse wo Platz ist, volle Adresse im Bereich; Escape und
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(panel).toBeVisible();
+  // Im Bereich: «Download my data», «Privacy», «Delete my account»; danach hinaus auf «Sign out»
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('link', { name: 'Download my data' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'Delete my account' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeFocused();
   await expect(panel).toBeHidden();

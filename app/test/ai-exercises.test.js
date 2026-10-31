@@ -8,7 +8,8 @@ import { migrate, openDatabase } from '../server/db.js';
 import { createAi, estimateCost, worstCaseCost } from '../server/ai/client.js';
 import { readConfig } from '../server/config.js';
 import {
-  MIN_DAILY_BUDGET_USD, PROMPT_VERSION, QUESTIONS_PER_OBJECTIVE, aiUsable, exerciseJobHandler, ExerciseOutput, exerciseStatus, moduleTarget, nextBudgetDay, spentToday, startExercises, systemPrompt,
+  MIN_DAILY_BUDGET_USD, PROMPT_VERSION, QUESTIONS_PER_OBJECTIVE, USER_BUDGET_SHARE, aiUsable, budgetPause, exerciseJobHandler, ExerciseOutput,
+  exerciseStatus, moduleTarget, nextBudgetDay, spentToday, spentTodayBy, startExercises, systemPrompt,
 } from '../server/ai/exercises.js';
 import { JobFailure, createJobRunner, enqueueJob, latestJob } from '../server/ai/jobs.js';
 import { MIGRATIONS } from '../server/migrations.js';
@@ -306,9 +307,10 @@ test('Tagesbudget: Vor jedem Aufruf zählt die Reserve mit; «waiting» bis Mitt
   // Platz für zwei Aufrufe zu 0.006 USD plus Reserve, aber nicht für den dritten
   const room = 0.012 + reserveFor(3) - 0.001;
   assert.ok(room >= 0.006 + reserveFor(2));
-  // 22:30 UTC = 23:30 in Zürich (MEZ): Der Zürcher Tag endet um 23:00 UTC
-  const t = setup(fake.ai, { dailyBudgetUsd: MIN_DAILY_BUDGET_USD }, '2026-10-30T22:30:00.000Z');
-  const earlier = MIN_DAILY_BUDGET_USD - room;
+  // 22:30 UTC = 23:30 in Zürich (MEZ): Der Zürcher Tag endet um 23:00 UTC. Das Budget ist so gross,
+  // dass der Anteil der Person (USER_BUDGET_SHARE) nicht greift: Hier geht es um das Tagesbudget aller
+  const t = setup(fake.ai, { dailyBudgetUsd: 5 }, '2026-10-30T22:30:00.000Z');
+  const earlier = t.settings.dailyBudgetUsd - room;
   spend(t.db, earlier, t.now());
   t.start();
   await t.runner.drain();
@@ -387,9 +389,10 @@ test('Reservierung: Zwei gleichzeitige Jobs überziehen das Tagesbudget nicht', 
     if (index === 0) await gate.promise;
     return callResult({ questions: aiQuestions(call.objective) }, { costUsd: 0.006 });
   });
-  const t = setup(fake.ai, { dailyBudgetUsd: MIN_DAILY_BUDGET_USD }, new Date().toISOString(), ['905']);
+  // Budget gross genug, dass der Anteil der Person (USER_BUDGET_SHARE) nicht greift
+  const t = setup(fake.ai, { dailyBudgetUsd: 5 }, new Date().toISOString(), ['905']);
   // Platz für eine Reserve (plus etwas), nicht für zwei
-  spend(t.db, MIN_DAILY_BUDGET_USD - reserveFor(1) - 0.05, t.now());
+  spend(t.db, t.settings.dailyBudgetUsd - reserveFor(1) - 0.05, t.now());
   t.start();
   enqueueJob(t.db, { kind: 'generate', targetKey: 'mv:905:2', total: 3 });
   t.runner.kick();
@@ -818,3 +821,88 @@ test('readConfig: KI-Key, Notschalter, Zustimmung (nur «yes») und Tagesbudget 
 function near(actual, expected, message) {
   assert.ok(Math.abs(actual - expected) < 1e-12, message ?? `${actual} ≠ ${expected}`);
 }
+
+// ---------- Anteil einer Person am Tagesbudget (USER_BUDGET_SHARE) ----------
+
+/**
+ * Ausgaben einer Person: ein abgeschlossener Job von ihr mit einem Aufruf zu diesen Kosten.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} userId
+ * @param {number} usd
+ * @param {Date} at
+ */
+function spendAs(db, userId, usd, at) {
+  const n = Number(db.prepare('SELECT count(*) AS n FROM job').get()?.n);
+  const { job } = enqueueJob(db, { kind: 'generate', targetKey: `mv:950:${n + 1}`, requestedBy: userId, now: at });
+  db.prepare("UPDATE job SET status = 'done' WHERE id = ?").run(job.id);
+  db.prepare(`INSERT INTO generation (job_id, kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
+    VALUES (?, 'generate', ?, 'claude-opus-5-5', 'medium', 'exercises-1', ?, 'ok', ?)`).run(job.id, job.targetKey, usd, at.toISOString());
+}
+
+test('spentTodayBy: nur Aufrufe aus Jobs dieser Person seit Mitternacht in Zürich; ohne Person 0', () => {
+  const t = setup(null, {}, '2026-10-30T10:00:00.000Z');
+  t.db.exec(`INSERT INTO "user" (id) VALUES ('person-b')`);
+  spendAs(t.db, 'person-a', 0.3, new Date('2026-10-30T09:00:00.000Z'));
+  spendAs(t.db, 'person-a', 0.2, new Date('2026-10-29T22:59:59.000Z'));
+  spendAs(t.db, 'person-a', 0.05, new Date('2026-10-29T23:00:00.000Z'));
+  spendAs(t.db, 'person-b', 0.7, new Date('2026-10-30T09:00:00.000Z'));
+  spend(t.db, 0.9, t.now());
+  near(spentTodayBy(t.db, 'person-a', t.now()), 0.35, 'vor 00:00 Zürich (23:00 UTC) zählt nicht');
+  near(spentTodayBy(t.db, 'person-b', t.now()), 0.7);
+  assert.equal(spentTodayBy(t.db, null, t.now()), 0);
+  assert.equal(spentTodayBy(t.db, 'niemand', t.now()), 0);
+  near(spentToday(t.db, t.now()), 0.35 + 0.7 + 0.9);
+});
+
+test('budgetPause: zuerst das Tagesbudget aller («budget»), dann der Anteil der Person («user_budget»); beide kein Fehlversuch, bis Mitternacht', () => {
+  const t = setup(null, { dailyBudgetUsd: 5 });
+  const now = t.now();
+  const next = nextBudgetDay(now).toISOString();
+  const share = t.settings.dailyBudgetUsd * USER_BUDGET_SHARE;
+  assert.equal(USER_BUDGET_SHARE, 0.5);
+  assert.equal(budgetPause(t.db, t.settings, { reserve: share - 0.01, requestedBy: 'person-a', now }), null, 'knapp unter dem Anteil');
+  assert.equal(budgetPause(t.db, t.settings, { reserve: share + 0.01, requestedBy: 'person-a', now })?.reason, 'user_budget', 'knapp darüber');
+  spendAs(t.db, 'person-a', share - 0.5, now);
+  const user = budgetPause(t.db, t.settings, { reserve: 0.81, requestedBy: 'person-a', now });
+  assert.deepEqual([user?.reason, user?.retryAt.toISOString(), user?.countsAsAttempt], ['user_budget', next, false]);
+  assert.equal(budgetPause(t.db, t.settings, { reserve: 0.81, requestedBy: null, now }), null, 'Jobs ohne Person: nur das Tagesbudget');
+  spend(t.db, t.settings.dailyBudgetUsd - share + 0.1, now);
+  const total = budgetPause(t.db, t.settings, { reserve: 0.81, requestedBy: 'person-a', now });
+  assert.deepEqual([total?.reason, total?.retryAt.toISOString(), total?.countsAsAttempt], ['budget', next, false], 'beides überschritten: «budget» zuerst');
+  assert.equal(budgetPause(t.db, t.settings, { reserve: 0.81, requestedBy: null, now })?.reason, 'budget');
+});
+
+test('Anteil verbraucht: Aufgaben der Person warten mit «user_budget» bis Mitternacht (kein Fehlversuch); Jobs ohne Person laufen weiter', async () => {
+  const fake = fakeAi((call) => callResult({ questions: aiQuestions(call.objective) }, { costUsd: 0.006 }));
+  const t = setup(fake.ai, { dailyBudgetUsd: 5 }, new Date().toISOString(), ['905']);
+  // Heute schon fast den ganzen Anteil aus eigenen Jobs: Mit der Reserve (~0,81 USD) wäre er überschritten
+  spendAs(t.db, 'person-a', t.settings.dailyBudgetUsd * USER_BUDGET_SHARE - 0.5, t.now());
+  t.start();
+  enqueueJob(t.db, { kind: 'generate', targetKey: 'mv:905:2', total: 3 });
+  await t.runner.drain();
+  assert.deepEqual([t.job()?.status, t.job()?.error, t.job()?.attempts, t.job()?.nextAttemptAt],
+    ['queued', 'user_budget', 0, nextBudgetDay(t.now()).toISOString()]);
+  assert.deepEqual(t.status(), {
+    state: 'waiting', objectivesDone: 0, objectivesTotal: 3, written: 0, error: 'user_budget', retryAt: nextBudgetDay(t.now()).toISOString(),
+  });
+  assert.equal(latestJob(t.db, 'generate', 'mv:905:2')?.status, 'done', 'Job ohne Person läuft');
+  assert.equal(fake.calls.length, 3);
+  assert.equal(t.db.prepare('SELECT count(*) AS n FROM generation WHERE job_id = ?').get(Number(t.job()?.id))?.n, 0, 'nichts reserviert');
+
+  t.setTime(nextBudgetDay(t.now()).toISOString());
+  await t.runner.drain();
+  assert.equal(t.status().state, 'done');
+  assert.equal(t.job()?.attempts, 0);
+});
+
+test('Kleinstes erlaubtes Tagesbudget (MIN_DAILY_BUDGET_USD): Gilt die KI als nutzbar, kann eine Person auch Aufgaben schreiben lassen', async () => {
+  const fake = fakeAi();
+  const t = setup(fake.ai, { dailyBudgetUsd: MIN_DAILY_BUDGET_USD });
+  assert.equal(aiUsable(t.settings), true, 'die Oberfläche bietet Aufgaben an');
+  t.start();
+  await t.runner.drain();
+  const share = MIN_DAILY_BUDGET_USD * USER_BUDGET_SHARE;
+  assert.equal(t.job()?.error, null,
+    `Job wartet mit «${t.job()?.error}» (ab morgen wieder, jeden Tag): Reserve eines Aufrufs ${reserveFor(1).toFixed(2)} USD > Anteil ${share.toFixed(2)} USD`);
+  assert.equal(t.status().state, 'done');
+});

@@ -9,6 +9,7 @@ import * as loginConfirm from './views/login-confirm.js';
 import * as login from './views/login.js';
 import * as module from './views/module.js';
 import * as practice from './views/practice.js';
+import * as privacy from './views/privacy.js';
 import * as progress from './views/progress.js';
 import * as sheets from './views/sheets.js';
 import * as notFound from './views/not-found.js';
@@ -23,7 +24,7 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home, login, loginConfirm, module, practice, progress, sheets };
+const VIEWS = { home, login, loginConfirm, module, practice, privacy, progress, sheets };
 
 /** @type {(() => void) | void} */
 let cleanup;

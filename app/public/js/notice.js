@@ -35,21 +35,25 @@ export function showNotice(text, kind = 'info') {
  * damit Meldung und Kopfzeile nie verschiedene Dinge sagen (z. B. wenn ein anderer Tab
  * inzwischen ab- oder angemeldet hat). Ohne sessionStorage entfällt die Meldung.
  */
-export function flashSessionNotice() {
+export function flashSessionNotice(kind = /** @type {'session' | 'deleted'} */ ('session')) {
   try {
-    sessionStorage.setItem(FLASH_KEY, 'session');
+    sessionStorage.setItem(FLASH_KEY, kind);
   } catch {
     // Meldung entfällt
   }
 }
 
-/** Beim Start: Soll der Anmeldestatus gemeldet werden? (Nur einmal true.) */
+/**
+ * Beim Start: Soll der Anmeldestatus gemeldet werden? «deleted»: Das Konto wurde eben gelöscht.
+ * (Nur einmal, danach null.)
+ * @returns {'session' | 'deleted' | null}
+ */
 export function takeFlashedSessionNotice() {
   try {
-    const flagged = sessionStorage.getItem(FLASH_KEY) === 'session';
+    const flagged = sessionStorage.getItem(FLASH_KEY);
     sessionStorage.removeItem(FLASH_KEY);
-    return flagged;
+    return flagged === 'session' || flagged === 'deleted' ? flagged : null;
   } catch {
-    return false;
+    return null;
   }
 }

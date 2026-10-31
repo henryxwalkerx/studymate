@@ -308,9 +308,10 @@ test('Löschen über die API: Datei, Text, Fragen, offene Einträge und wartende
   const waitingName = `Wartet ${randomUUID()}.jpg`;
   /** @type {string} */
   let waitingId = '';
-  await withSettings({ dailyBudgetUsd: 1 }, async () => {
+  // 2,5 USD: Der Anteil der Person (USER_BUDGET_SHARE) reicht für ein Foto, das Tagesbudget aller nach 2 USD nicht mehr
+  await withSettings({ dailyBudgetUsd: 2.5 }, async () => {
     db.prepare(`INSERT INTO generation (kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
-      VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 0.9, 'ok', ?)`).run(new Date().toISOString());
+      VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 2.0, 'ok', ?)`).run(new Date().toISOString());
     waitingId = (await uploadAndRead(person, waitingName, jpegBytes(waitingName))).id;
   });
   db.prepare("DELETE FROM generation WHERE target_key = 'mv:999:1'").run();

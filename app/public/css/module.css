@@ -199,3 +199,16 @@
 .exercise-sofar {
   margin-top: 8px;
 }
+
+/* Datenschutz */
+.privacy-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.privacy-ai-state {
+  margin-top: 8px;
+  font-weight: 700;
+}

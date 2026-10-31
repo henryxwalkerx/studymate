@@ -13,7 +13,11 @@
     "test": "node tools/run-tests.js",
     "e2e": "playwright test",
     "check:lernfluss": "node tools/check-lernfluss.js",
-    "check": "npm run typecheck && npm run lint && npm test && npm run check:lernfluss && npm run e2e"
+    "check": "npm run typecheck && npm run lint && npm test && npm run check:lernfluss && npm run e2e",
+    "reports": "node tools/reports.js",
+    "question:disable": "node tools/question-disable.js",
+    "backup": "node tools/backup.js",
+    "restore": "node tools/restore.js"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

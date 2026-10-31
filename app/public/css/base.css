@@ -497,6 +497,15 @@ h1[tabindex="-1"]:focus {
   font-weight: 700;
 }
 
+/* ---------- Fusszeile ---------- */
+
+.site-footer {
+  display: flex;
+  justify-content: center;
+  padding: 24px 16px 32px;
+  font-size: 0.9rem;
+}
+
 /* ---------- Bewegung ---------- */
 
 @media (prefers-reduced-motion: reduce) {

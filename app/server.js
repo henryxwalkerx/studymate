@@ -13,8 +13,8 @@ import { matchRoute } from './shared/routes.js';
 import { handleApi } from './server/api.js';
 import { CLIENT_IP_HEADER, createAuth } from './server/auth.js';
 import { readConfig } from './server/config.js';
-import { migrate, openDatabase } from './server/db.js';
-import { cleanupExpiredLinks, cleanupGuests, moveGuestData } from './server/guests.js';
+import { migrate, openDatabase, scrubDeleted } from './server/db.js';
+import { cleanupExpiredLinks, cleanupGuests, cleanupJobs, moveGuestData } from './server/guests.js';
 import { safeLogText } from './server/log-safe.js';
 import { createDevMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
@@ -205,7 +205,11 @@ export function createRequestHandler(app) {
           res.writeHead(refusal.status, { 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' });
           return void res.end(JSON.stringify({ code: refusal.code }));
         }
-        return await app.authHandler(req, res);
+        await app.authHandler(req, res);
+        // «Leave guest mode» und Anmelden (Better Auth löscht dabei einen übernommenen Gast):
+        // Gelöschtes wirklich überschreiben, auch in der -wal-Datei
+        if (url.pathname === '/api/auth/delete-anonymous-user' || url.pathname === '/api/auth/magic-link/verify') scrubDeleted(app.db);
+        return;
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await handleApi(app, req, res, url);
 
@@ -250,6 +254,8 @@ export function refuseAuthRequest(req, url, origin) {
   // über Sec-Fetch-Site. Ohne den Header (Werkzeuge, Tests) entscheiden die Regeln darunter.
   const site = req.headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin') return { status: 403, code: 'CROSS_SITE_REQUEST' };
+  // Pfade mit Parametern deckt disabledPaths von Better Auth nicht ab: hier abweisen (ungenutzt)
+  if (/^\/api\/auth\/(callback|reset-password|delete-user|verify-email)(\/|$)/.test(url.pathname)) return { status: 404, code: 'NOT_FOUND' };
   if (req.headers['transfer-encoding'] !== undefined) return { status: 411, code: 'LENGTH_REQUIRED' };
   if (Number(req.headers['content-length'] ?? 0) > AUTH_BODY_LIMIT) return { status: 413, code: 'BODY_TOO_LARGE' };
   // Schreiben nur mit eigener Origin (verhindert auch, dass eine fremde Seite einen Gast aufzwingt)
@@ -313,7 +319,10 @@ export async function startServer(config, overrides = {}) {
 
   const { auth, handler: authHandler } = await createAuth({
     db, origin, trustedOrigins, secret, mailer, classLimit: overrides.authClassLimit,
-    onGuestLinked: (guestId, userId) => moveGuestData(db, guestId, userId),
+    onGuestLinked: (guestId, userId) => {
+      moveGuestData(db, guestId, userId);
+      scrubDeleted(db);
+    },
   });
   const catalog = loadCatalog(config.catalogFile);
   if (catalog.size === 0) {
@@ -344,6 +353,7 @@ export async function startServer(config, overrides = {}) {
   const cleanup = () => {
     cleanupGuests(db);
     cleanupExpiredLinks(db);
+    cleanupJobs(db);
   };
   cleanup();
   const cleanupTimer = setInterval(cleanup, GUEST_CLEANUP_INTERVAL_MS);

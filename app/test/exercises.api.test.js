@@ -12,7 +12,7 @@ import { after, before, test } from 'node:test';
 import { moveGuestData } from '../server/guests.js';
 import { saveModule } from '../server/modules/store.js';
 import { EXERCISE_STARTS_PER_DAY, EXERCISE_STARTS_PER_TARGET } from '../server/api.js';
-import { nextBudgetDay } from '../server/ai/exercises.js';
+import { MIN_DAILY_BUDGET_USD, nextBudgetDay } from '../server/ai/exercises.js';
 import { readConfig } from '../server/config.js';
 import { startServer } from '../server.js';
 import { MODULE_901 } from './fixtures/module-901.js';
@@ -146,8 +146,8 @@ test('Sitzung: features.exercises und features.sheets nur mit KI, ohne Notschalt
   await withSettings({ off: true }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
   await withSettings({ mbkConsent: false }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
   await withSettings({ dailyBudgetUsd: 0 }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
-  await withSettings({ dailyBudgetUsd: 0.99 }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
-  await withSettings({ dailyBudgetUsd: 1 }, async () => assert.deepEqual((await session('')).features, { exercises: true, sheets: true }));
+  await withSettings({ dailyBudgetUsd: MIN_DAILY_BUDGET_USD - 0.01 }, async () => assert.deepEqual((await session('')).features, { exercises: false, sheets: false }));
+  await withSettings({ dailyBudgetUsd: MIN_DAILY_BUDGET_USD }, async () => assert.deepEqual((await session('')).features, { exercises: true, sheets: true }));
   // Der Testserver ohne Angaben hat keine KI und keine Zustimmung
   const plain = await startTestServer();
   try {
@@ -170,13 +170,13 @@ test('Server ohne KI-Ersatz: Key, Zustimmung und Budget aus der Umgebung richten
     STUDYMATE_CATALOG: path.join(catalogDir, 'catalog.json'),
     ANTHROPIC_API_KEY: 'sk-ant-test-only-never-sent',
     STUDYMATE_MBK_AI_CONSENT: 'yes',
-    STUDYMATE_AI_DAILY_BUDGET_USD: '1.5',
+    STUDYMATE_AI_DAILY_BUDGET_USD: '2.5',
   });
   // Ohne startJobs und ohne POST läuft nie ein Job: keine Anfrage an die API
   const app = await startServer(config, { startJobs: false, mailer: { delivery: 'terminal', sendSignInLink: async () => {} } });
   try {
     assert.equal(typeof app.aiSettings.ai?.generate, 'function');
-    assert.deepEqual([app.aiSettings.off, app.aiSettings.mbkConsent, app.aiSettings.dailyBudgetUsd], [false, true, 1.5]);
+    assert.deepEqual([app.aiSettings.off, app.aiSettings.mbkConsent, app.aiSettings.dailyBudgetUsd], [false, true, 2.5]);
     const address = app.server.address();
     const res = await request(typeof address === 'object' && address ? address.port : 0, 'GET', '/api/session');
     assert.deepEqual(res.json.features, { exercises: true, sheets: true });
@@ -306,8 +306,8 @@ test('Tagesbudget erschöpft: «waiting» mit retryAt um die nächste Mitternach
   const account = await accountCookie('exercises.budget@stu.gbchur.ch');
   // Mindestbudget, davon heute schon so viel ausgegeben, dass keine Reserve mehr Platz hat
   server.app.db.prepare(`INSERT INTO generation (kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
-    VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 0.5, 'ok', ?)`).run(new Date().toISOString());
-  await withSettings({ dailyBudgetUsd: 1 }, async () => {
+    VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', ?, 'ok', ?)`).run(MIN_DAILY_BUDGET_USD - 0.5, new Date().toISOString());
+  await withSettings({ dailyBudgetUsd: MIN_DAILY_BUDGET_USD }, async () => {
     assert.deepEqual((await session(account)).features, { exercises: true, sheets: true });
     const before = nextBudgetDay(new Date()).toISOString();
     assert.equal((await startExercises('915', account)).status, 202);

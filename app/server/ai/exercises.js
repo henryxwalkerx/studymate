@@ -68,11 +68,47 @@ export function spentToday(db, now) {
   return Number(db.prepare('SELECT coalesce(sum(cost_usd_est), 0) AS n FROM generation WHERE created_at >= ?').get(start)?.n);
 }
 
+/** So viel vom Tagesbudget darf eine Person mit ihren Aufträgen höchstens verbrauchen */
+export const USER_BUDGET_SHARE = 0.5;
+
+/**
+ * Ausgaben des Tages (Zürich) für Jobs, die diese Person gestartet hat (mit Reservierungen).
+ * @param {DatabaseSync} db
+ * @param {string | null} userId
+ * @param {Date} now
+ */
+export function spentTodayBy(db, userId, now) {
+  if (!userId) return 0;
+  const start = zurichMidnight(zurichDay(now)).toISOString();
+  return Number(db.prepare(`
+    SELECT coalesce(sum(g.cost_usd_est), 0) AS n FROM generation g JOIN job j ON j.id = g.job_id
+    WHERE j.requested_by = ? AND g.created_at >= ?
+  `).get(userId, start)?.n);
+}
+
+/**
+ * Passt ein Aufruf mit dieser Reserve heute noch? Sonst die Pause mit Grund: «budget» (alle
+ * zusammen) oder «user_budget» (Anteil dieser Person, damit niemand allen das Budget wegnimmt).
+ * @param {DatabaseSync} db
+ * @param {AiSettings} settings
+ * @param {{ reserve: number, requestedBy: string | null, now: Date }} call
+ * @returns {JobPause | null}
+ */
+export function budgetPause(db, settings, { reserve, requestedBy, now }) {
+  if (spentToday(db, now) + reserve > settings.dailyBudgetUsd) {
+    return new JobPause('budget', nextBudgetDay(now), { countsAsAttempt: false });
+  }
+  if (requestedBy && spentTodayBy(db, requestedBy, now) + reserve > settings.dailyBudgetUsd * USER_BUDGET_SHARE) {
+    return new JobPause('user_budget', nextBudgetDay(now), { countsAsAttempt: false });
+  }
+  return null;
+}
+
 /** Nächste Mitternacht in Zürich: Dann gilt ein neues Tagesbudget */
 export const nextBudgetDay = (/** @type {Date} */ now) => zurichMidnight(addDays(zurichDay(now), 1));
 
 /** Kleinstes Tagesbudget, mit dem überhaupt ein Aufruf (samt Reserve) Platz hat; darunter gilt die KI als aus */
-export const MIN_DAILY_BUDGET_USD = 1;
+export const MIN_DAILY_BUDGET_USD = 2;
 
 /** Ist die KI für Modulinhalte nutzbar? (Key, nicht ausgeschaltet, genug Budget, Zustimmung) */
 export const aiUsable = (/** @type {AiSettings} */ settings) => Boolean(settings.ai && !settings.off
@@ -191,9 +227,8 @@ export function exerciseJobHandler(db, settings) {
       if (shouldStop()) throw new JobPause('shutdown', now(), { countsAsAttempt: false });
       const content = `Write ${QUESTIONS_PER_OBJECTIVE} questions for learning objective ${objective.number}: «${objective.text}»`;
       const reserve = worstCaseCost(system.length + content.length);
-      if (spentToday(db, now()) + reserve > settings.dailyBudgetUsd) {
-        throw new JobPause('budget', nextBudgetDay(now()), { countsAsAttempt: false });
-      }
+      const pause = budgetPause(db, settings, { reserve, requestedBy: job.requestedBy, now: now() });
+      if (pause) throw pause;
       const started = now();
       // Vorab mit den höchstmöglichen Kosten eintragen, danach mit den echten (auch bei Fehlern)
       const generationId = reserveGeneration(db, job, objective.number, reserve, started);

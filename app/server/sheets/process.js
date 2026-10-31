@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import { z } from 'zod';
 import { AiError, worstCaseCost } from '../ai/client.js';
-import { aiUsable, finishGeneration, nextBudgetDay, reserveGeneration, spentToday } from '../ai/exercises.js';
+import { USER_BUDGET_SHARE, aiUsable, budgetPause, finishGeneration, reserveGeneration } from '../ai/exercises.js';
 import { JobFailure, JobPause, enqueueJob } from '../ai/jobs.js';
 import { QuestionSchema, saveQuestions } from '../practice/questions.js';
 import { ReadError, readSheet } from './read.js';
@@ -186,8 +186,8 @@ export function sheetJobHandler(db, settings, uploadsDir, { readSheet: read = re
       if (content.mode !== 'text' && !fs.existsSync(sheet.file)) throw fail('unreadable');
       const block = sheetBlock(content, sheet.file);
       const reserve = worstCaseCost(system.length + 400 + contentChars(content));
-      // Passt ein einziger Aufruf nie ins Tagesbudget, wartet das Blatt nicht ewig
-      if (reserve > settings.dailyBudgetUsd) throw fail('over_budget');
+      // Passt ein einziger Aufruf nie in den Anteil einer Person am Tagesbudget, wartet das Blatt nicht ewig
+      if (reserve > settings.dailyBudgetUsd * USER_BUDGET_SHARE) throw fail('over_budget');
 
       let attempts = job.attempts;
       /**
@@ -200,8 +200,10 @@ export function sheetJobHandler(db, settings, uploadsDir, { readSheet: read = re
        */
       const call = async (instruction, schema, logObjective) => {
         pauseForShutdown();
-        if (spentToday(db, now()) + reserve > settings.dailyBudgetUsd) {
-          throw new JobPause('budget', nextBudgetDay(now()), { countsAsAttempt: false });
+        const pause = budgetPause(db, settings, { reserve, requestedBy: String(owner), now: now() });
+        if (pause) {
+          if (pause.reason === 'user_budget') updateSheet(db, id, { status: 'received' });
+          throw pause;
         }
         const begun = now();
         const generationId = reserveGeneration(db, job, logObjective, reserve, begun, SHEET_PROMPT_VERSION);

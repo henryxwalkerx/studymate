@@ -61,7 +61,7 @@ StudyMate schreibt pro Handlungsziel 8 Übungsfragen auf Deutsch, einmal pro Mod
 |---|---|
 | `ANTHROPIC_API_KEY` | Ohne Key steht auf dem Dashboard «Exercise writing isn't set up on this server». |
 | `STUDYMATE_MBK_AI_CONSENT=yes` | Erst setzen, wenn die schriftliche Zustimmung von ICT-Berufsbildung Schweiz vorliegt: Ohne sie gehen keine Modulinhalte an die KI. |
-| `STUDYMATE_AI_DAILY_BUDGET_USD` | Tagesbudget für alle KI-Aufrufe (Tag in Zürich), Standard 5, mindestens 1. Jeder Aufruf reserviert vorab die höchstmöglichen Kosten; ist das Budget aufgebraucht, geht es am nächsten Tag weiter. |
+| `STUDYMATE_AI_DAILY_BUDGET_USD` | Tagesbudget für alle KI-Aufrufe (Tag in Zürich), Standard 5, mindestens 2; eine Person höchstens die Hälfte. Jeder Aufruf reserviert vorab die höchstmöglichen Kosten; ist das Budget aufgebraucht, geht es am nächsten Tag weiter. |
 | `STUDYMATE_AI_OFF=1` | Notschalter: keine neuen KI-Aufrufe. |
 
 - Jeder Aufruf steht in der Tabelle `generation` (Modell, effort, Prompt-Version, Tokens, geschätzte Kosten; keine Inhalte).
@@ -73,9 +73,24 @@ StudyMate schreibt pro Handlungsziel 8 Übungsfragen auf Deutsch, einmal pro Mod
 - Nur mit Konto (Gäste laden nichts hoch). Erlaubt sind PDF, DOCX, Fotos und Text bis 20 MB; der Server erkennt den Typ am Inhalt, nicht nur an der Endung.
 - Fotos bringt der Browser vor dem Hochladen auf höchstens 2576 px und speichert sie als JPEG neu; dabei fallen EXIF- und GPS-Daten weg.
 - Die Dateien liegen privat in `var/uploads/<Konto>/` (nur für dich lesbar, nicht im Repository), höchstens 300 MB pro Konto. Herunterladen geht nur als Download, Löschen entfernt Eintrag und Datei.
-- Ist die KI eingerichtet (Key, Zustimmung, Budget; siehe oben), liest StudyMate jedes Blatt: Text lokal in einem Kindprozess (höchstens 256 MB Speicher, 60 Sekunden; PDF über pdf.js ohne eval, DOCX mit Schutz vor Zip-Bomben), gescannte PDFs (bis 40 Seiten) und Fotos gehen als PDF bzw. Bild an die KI. Die KI ordnet das Blatt den Handlungszielen zu («passt zu keinem» ist erlaubt) und schreibt bis zu 12 Fragen.
+- Ist die KI eingerichtet (Key, Zustimmung, Budget; siehe oben), liest StudyMate jedes Blatt: Text lokal in einem Kindprozess (V8-Heap höchstens 256 MB, der ganze Prozess höchstens 512 MB, 60 Sekunden; PDF über pdf.js ohne eval, DOCX mit Schutz vor Zip-Bomben), gescannte PDFs (bis 40 Seiten) und Fotos gehen als PDF bzw. Bild an die KI. Die KI ordnet das Blatt den Handlungszielen zu («passt zu keinem» ist erlaubt) und schreibt bis zu 12 Fragen.
 - Die Fragen sind privat, kommen mit «from your sheet · Dateiname» in die nächsten Runden (höchstens 30 % einer Runde) und zählen im Fortschritt mit. Nach dem Lesen löscht StudyMate das Original (F13, Standard); Text und Fragen bleiben, bis du das Blatt löschst. Höchstens 10 Blätter pro Person und Tag.
 - Ohne KI bleiben Blätter «received», und die Liste sagt ehrlich, dass das Lesen auf diesem Server nicht eingerichtet ist.
+
+## Betrieb: Moderation, Sicherung, Datenschutz
+
+Was vor dem Betrieb im Netz und vor dem Pilot noch nötig ist, steht in [docs/BETRIEB.md](docs/BETRIEB.md).
+
+| Befehl | Was er tut |
+|---|---|
+| `npm run reports` | offene Meldungen («Report a problem») nach Frage, meiste zuerst |
+| `npm run question:disable -- <id>` | Frage sperren (kommt in keine neue Runde mehr; Antworten bleiben, Meldungen gelten als erledigt) |
+| `npm run backup -- <zielordner>` | Datenbank (über `backup()` von `node:sqlite`, auch im laufenden Betrieb) und Arbeitsblätter sichern; Ordner nur für dich lesbar |
+| `npm run restore -- <sicherungsordner> --yes` | Sicherung zurückspielen, nur bei gestopptem StudyMate; die bisherigen Daten bleiben im Ordner `before-restore-<Zeit>` neben der Datenbank |
+
+- Eine Sicherung enthält Personendaten: verschlüsselt ausser Haus bringen und nach der Löschfrist entfernen (gehört zum Betrieb im Netz, Plan Schritt 11).
+- Im Konto-Bereich gibt es «Download my data» (JSON mit allem, was StudyMate über dich speichert) und «Delete my account» (löscht Konto, Antworten, Fortschritt, Arbeitsblätter mit Dateien, Meldungen und Sessions). Gäste löschen ihre Daten mit «Leave guest mode».
+- Gelöschte Inhalte überschreibt SQLite (`secure_delete` und ein Checkpoint nach jedem Löschen), statt sie in freien Seiten oder in der -wal-Datei liegen zu lassen.
 
 ## Regeln
 

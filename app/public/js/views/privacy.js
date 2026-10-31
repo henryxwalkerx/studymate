@@ -1,0 +1,71 @@
+// Datenschutz (Plan Schritt 12): was StudyMate speichert, wohin Inhalte gehen, was man selbst
+// tun kann. Nur Tatsachen dieses Codes; was noch nicht entschieden ist (Betrieb, Verantwortung,
+// F13), steht offen da. Ob dieser Server die KI nutzt, kommt live vom Server.
+import { html, renderHtml } from '../html.js';
+
+export const title = 'Privacy';
+
+/**
+ * @param {HTMLElement} root
+ */
+export function show(root) {
+  const controller = new AbortController();
+  renderHtml(root, html`
+    <div class="page module-page privacy-page">
+      <h1 class="display-title module-title" tabindex="-1">Privacy</h1>
+      <p class="lead">StudyMate is in development and not yet in public use. Who runs it and who is responsible for your
+        data hasn't been decided yet; this page will name them before StudyMate goes live.</p>
+
+      <section class="panel" aria-labelledby="privacy-stored">
+        <h2 class="panel-title" id="privacy-stored">What StudyMate stores</h2>
+        <ul class="privacy-list">
+          <li><strong>Your account:</strong> your school email address and your sign-in sessions. StudyMate doesn't store
+            your IP address or browser details with a session.</li>
+          <li><strong>As a guest:</strong> an anonymous account for this browser. It stays usable as long as you open StudyMate
+            at least once a week; guests without an active session are deleted once they're 30 days old.</li>
+          <li><strong>Your learning:</strong> the modules you opened, your test dates, your practice rounds and answers, and
+            your progress.</li>
+          <li><strong>Your worksheets:</strong> the files you upload, their text and the questions written from them. Only
+            you can see them. StudyMate deletes the original file at the latest once it has written the questions from it.</li>
+          <li><strong>Reports</strong> you send about a question.</li>
+          <li><strong>In this browser:</strong> your colour theme, and an answer that couldn't be sent yet until it's sent.</li>
+        </ul>
+        <p>There's no tracking, no advertising and no content from other websites.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="privacy-ai">
+        <h2 class="panel-title" id="privacy-ai">AI</h2>
+        <p>To write practice questions, StudyMate can send the official learning objectives of a module and the content of
+          your worksheets (text and images) to the Claude API of Anthropic in the USA. Your email address and your answers
+          are not sent.</p>
+        <p class="privacy-ai-state" role="status">Checking whether this server uses the AI…</p>
+      </section>
+
+      <section class="panel" aria-labelledby="privacy-rights">
+        <h2 class="panel-title" id="privacy-rights">What you can do</h2>
+        <ul class="privacy-list">
+          <li><strong>Download my data</strong> (in the account menu) gives you everything StudyMate stores about you as a
+            JSON file.</li>
+          <li><strong>Delete my account</strong> deletes your account with your modules, progress, worksheets and reports.
+            As a guest, <strong>Leave guest mode</strong> does the same.</li>
+          <li>You can delete each worksheet on its own at any time.</li>
+        </ul>
+      </section>
+      <p class="module-actions"><a class="text-link" href="/">Start page</a></p>
+    </div>
+  `);
+  const state = /** @type {HTMLElement} */ (root.querySelector('.privacy-ai-state'));
+  void (async () => {
+    try {
+      const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
+      if (!res.ok) throw new Error(`Status ${res.status}`);
+      const session = /** @type {{ features?: { exercises?: boolean } }} */ (await res.json());
+      state.textContent = session.features?.exercises
+        ? 'This server uses the AI.'
+        : "This server doesn't use the AI at the moment: nothing is sent to Anthropic.";
+    } catch {
+      if (!controller.signal.aborted) state.textContent = "StudyMate can't be reached, so it's unclear whether this server uses the AI.";
+    }
+  })();
+  return () => controller.abort();
+}

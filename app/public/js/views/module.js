@@ -83,8 +83,10 @@ function exercisesContent(exercises, { label, isAccount, practicePath }) {
         ${sofar}${aiNote}`;
     case 'waiting':
       return html`
-        <p class="exercise-state">${exercises.error === 'budget'
-          ? "Today's budget for the AI is used up. Writing continues tomorrow."
+        <p class="exercise-state">${exercises.error === 'budget' || exercises.error === 'user_budget'
+          ? (exercises.error === 'budget'
+            ? "Today's budget for the AI is used up. Writing continues tomorrow."
+            : "The share of today's AI budget for the person who started this is used up. Writing continues tomorrow.")
           : `${EXERCISE_ERRORS[/** @type {keyof typeof EXERCISE_ERRORS} */ (exercises.error)] ?? 'Writing paused.'} StudyMate tries again in a moment.`}</p>
         ${sofar}${aiNote}`;
     case 'failed':

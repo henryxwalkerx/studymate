@@ -129,7 +129,8 @@ export function docxText(docx) {
   if (!entry) throw new ReadError('unreadable');
   const xml = zipEntryData(docx, entry, MAX_DOCX_XML).toString('utf8');
   let text = '';
-  for (const match of xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>|<\/w:p>/g)) {
+  // [^<>]* statt [^>]*: Ein Attributteil endet spätestens beim nächsten «<» (sonst quadratisch bei «<w:t <w:t …»)
+  for (const match of xml.matchAll(/<w:t(?:\s[^<>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:br\/>|<\/w:p>/g)) {
     if (match[1] !== undefined) text += decodeXml(match[1]);
     else if (match[0] === '<w:tab/>') text += '\t';
     else text += '\n';

@@ -65,6 +65,7 @@ const WRITE_ERRORS = {
 /** Warum ein Blatt wartet (Pause eines Jobs) */
 const WAIT_REASONS = {
   budget: "Waiting – today's AI budget is used up. StudyMate continues tomorrow.",
+  user_budget: "Waiting – your share of today's AI budget is used up. StudyMate continues tomorrow.",
   quota: "Waiting – you've reached the limit of 10 sheets a day. StudyMate continues tomorrow.",
   rate_limited: 'Waiting – the AI service is busy. StudyMate tries again in a few minutes.',
   unavailable: "Waiting – the AI service can't be reached. StudyMate tries again in a few minutes.",

@@ -16,6 +16,8 @@ if (announce) {
   const page = location.pathname;
   void ready.then(() => {
     const session = currentSession();
-    if (session && location.pathname === page) showNotice(describeSession(session));
+    if (!session || location.pathname !== page) return;
+    // Nach «Delete my account» sagt die Meldung, was geschehen ist (und dass niemand angemeldet ist)
+    showNotice(announce === 'deleted' && !session.user ? 'Your account and all its data were deleted.' : describeSession(session));
   });
 }

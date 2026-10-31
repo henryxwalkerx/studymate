@@ -51,6 +51,11 @@ export function readConfig(env) {
   if (!LOOPBACK_HOSTS.includes(host)) {
     throw new Error(`StudyMate lauscht vorerst nur lokal (${LOOPBACK_HOSTS.join(', ')}), nicht an ${host}.`);
   }
+  // Nur genau diese Werte: Ein Tippfehler («Production») liefe sonst still im Entwicklungsmodus
+  // (Anmeldelinks im Terminal, Secret automatisch)
+  if (env.STUDYMATE_MODE !== undefined && env.STUDYMATE_MODE !== '' && !['development', 'production'].includes(env.STUDYMATE_MODE)) {
+    throw new Error(`STUDYMATE_MODE ist «development» oder «production», nicht «${env.STUDYMATE_MODE}».`);
+  }
   const mode = env.STUDYMATE_MODE === 'production' ? 'production' : 'development';
   const dbFile = path.resolve(env.STUDYMATE_DB ?? path.join(APP_DIR, 'var', 'studymate.db'));
   return {

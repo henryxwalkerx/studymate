@@ -9,6 +9,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_SHEET_BYTES } from '../../shared/sheets.js';
+import { scrubDeleted } from '../db.js';
 import { assertOutsideRealData } from '../protect-lernfluss.js';
 import { detectSheetKind } from './detect.js';
 
@@ -188,6 +189,7 @@ export function deleteSheet(db, uploadsDir, userId, id, now = new Date()) {
     db.exec('ROLLBACK');
     throw error;
   }
+  scrubDeleted(db);
   return true;
 }
 

@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { worstCaseCost } from '../server/ai/client.js';
-import { nextBudgetDay } from '../server/ai/exercises.js';
+import { MIN_DAILY_BUDGET_USD, USER_BUDGET_SHARE, nextBudgetDay, spentTodayBy } from '../server/ai/exercises.js';
 import { JobPause, createJobRunner, enqueueJob } from '../server/ai/jobs.js';
 import { migrate, openDatabase } from '../server/db.js';
 import { MIGRATIONS } from '../server/migrations.js';
@@ -24,7 +24,7 @@ import { answerRound, loadRound, roundView, startRound } from '../server/practic
 import {
   SHEETS_PER_DAY, SHEET_PROMPT_VERSION, enqueueSheet, requeueSheet, sheetJobHandler, sheetSystemPrompt,
 } from '../server/sheets/process.js';
-import { ReadError, readSheet } from '../server/sheets/read.js';
+import { MAX_SCAN_PAGES, ReadError, readSheet } from '../server/sheets/read.js';
 import { deleteSheet, listSheets, receiveSheet } from '../server/sheets/store.js';
 import { ROUND_SIZE, SHEET_SHARE, STAGE_FAMILIAR, STAGE_MASTERED } from '../shared/practice-engine.js';
 import { MODULE_901 } from './fixtures/module-901.js';
@@ -540,8 +540,9 @@ test('Budget: Jeder Aufruf reserviert vorher das Schlimmste; reicht das Tagesbud
   /** @type {Array<Record<string, any>>} */
   const during = [];
   const { ai, calls } = sheetAi({ objectives: [1], before: () => during.push(...db.prepare("SELECT * FROM generation WHERE outcome = 'pending'").all()) });
-  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 1 }));
-  // Ein kurzes Blatt passt ins Mindestbudget: Reserve vorher, echte Kosten danach
+  // 2,5 USD: Der Anteil einer Person (USER_BUDGET_SHARE, 1,25 USD) reicht für die Reserve eines kurzen Blatts
+  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 2.5 }));
+  // Ein kurzes Blatt passt: Reserve vorher, echte Kosten danach
   assert.equal(calls.length, 2);
   assert.equal(during.length, 2);
   const text = String(db.prepare('SELECT text FROM sheet_text WHERE sheet_id = ?').get(sheet.id)?.text);
@@ -555,10 +556,10 @@ test('Budget: Jeder Aufruf reserviert vorher das Schlimmste; reicht das Tagesbud
 
   // Heute schon fast alles ausgegeben: keine Reserve mehr → Pause bis zum nächsten Tag in Zürich
   db.prepare(`INSERT INTO generation (kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
-    VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 0.7, 'ok', ?)`).run(NOW.toISOString());
+    VALUES ('generate', 'mv:999:1', 'claude-opus-5-5', 'medium', 'exercises-1', 1.9, 'ok', ?)`).run(NOW.toISOString());
   const waiting = await addSheet(context);
   const second = sheetAi();
-  await runJobs(context, settingsWith(second.ai, { dailyBudgetUsd: 1 }));
+  await runJobs(context, settingsWith(second.ai, { dailyBudgetUsd: 2.5 }));
   assert.equal(second.calls.length, 0);
   const job = jobRow(db, Number(waiting.job?.id));
   assert.deepEqual([job.status, job.error, job.attempts, job.next_attempt_at], ['queued', 'budget', 0, nextBudgetDay(NOW).toISOString()]);
@@ -1045,12 +1046,13 @@ test('Löschen während die Verarbeitung wartet (Pause): Job abgebrochen, ein sp
 test('Budget: Passt ein einziger Aufruf nie ins Tagesbudget → failed over_budget statt ewig zu warten (ohne KI-Aufruf)', async () => {
   const context = setup();
   const { db } = context;
-  // 200 000 Zeichen Text reservieren pro Aufruf über 1 USD; 40 Seiten Scan ebenso
+  // 200 000 Zeichen Text reservieren pro Aufruf etwa 1,8 USD, 40 Seiten Scan etwa 2 USD; ein kurzes
+  // Blatt etwa 0,8 USD. Mit 2,5 USD ist der Anteil einer Person (USER_BUDGET_SHARE) 1,25 USD: nur das kurze passt
   const long = await addSheet(context, { content: `${'Subnetz '.repeat(24_999)}DHCP` });
   const scan = await addSheet(context, { content: textPdfBytes(Array.from({ length: 40 }, () => [])), kind: 'pdf' });
   const small = await addSheet(context);
   const { ai, calls } = sheetAi({ objectives: [] });
-  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 1 }));
+  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 2.5 }));
   for (const sheet of [long, scan]) {
     assert.deepEqual([sheetRow(db, sheet.id).status, sheetRow(db, sheet.id).error], ['failed', 'over_budget']);
     assert.deepEqual([jobRow(db, Number(sheet.job?.id)).status, jobRow(db, Number(sheet.job?.id)).error], ['failed', 'over_budget']);
@@ -1060,10 +1062,21 @@ test('Budget: Passt ein einziger Aufruf nie ins Tagesbudget → failed over_budg
   assert.equal(calls.length, 1);
   assert.equal(db.prepare("SELECT count(*) AS n FROM generation WHERE target_key IN (?, ?)").get(`sheet:${long.id}`, `sheet:${scan.id}`)?.n, 0);
 
-  // Mit dem Standardbudget von 5 USD geht der Scan
+  // Mit mehr Budget geht der Scan bei «Try again»
   assert.ok(requeueSheet(db, { sheetId: scan.id, userId: 'user-a' }));
-  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 5 }));
+  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 10 }));
   assert.equal(sheetRow(db, scan.id).status, 'ready');
+});
+
+test('Budget: Das grösste erlaubte Blatt (Scan mit MAX_SCAN_PAGES Seiten) wird mit dem Standardbudget von 5 USD gelesen', async () => {
+  const context = setup();
+  const { db } = context;
+  const scan = await addSheet(context, { content: textPdfBytes(Array.from({ length: MAX_SCAN_PAGES }, () => [])), kind: 'pdf' });
+  const { ai, calls } = sheetAi({ objectives: [1] });
+  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: 5 }));
+  assert.deepEqual([sheetRow(db, scan.id).status, sheetRow(db, scan.id).error], ['ready', null],
+    `Scan mit ${MAX_SCAN_PAGES} Seiten (erlaubt) scheitert mit dem Standardbudget; Anteil einer Person ${(5 * USER_BUDGET_SHARE).toFixed(2)} USD`);
+  assert.equal(calls.length, 2);
 });
 
 test('Gelöscht während des Lesens, Zuordnens oder Schreibens: still aufhören, kein weiterer Aufruf, keine Fragen, kein Fehler', async () => {
@@ -1182,4 +1195,60 @@ test('Datenbank: secure_delete ist an (gelöschte Blatttexte bleiben nicht in fr
   const onDisk = openDatabase(file);
   assert.equal(onDisk.prepare('PRAGMA secure_delete').get()?.secure_delete, 1);
   onDisk.close();
+});
+
+/**
+ * Ausgaben einer Person heute: ein abgeschlossener Job von ihr mit einem Aufruf zu diesen Kosten.
+ * @param {DatabaseSync} db
+ * @param {string} userId
+ * @param {number} usd
+ * @param {Date} at
+ */
+function spendAs(db, userId, usd, at) {
+  const { job } = enqueueJob(db, { kind: 'generate', targetKey: `mv:901:${db.prepare('SELECT count(*) AS n FROM job').get()?.n}`, requestedBy: userId, now: at });
+  db.prepare("UPDATE job SET status = 'done' WHERE id = ?").run(job.id);
+  db.prepare(`INSERT INTO generation (job_id, kind, target_key, model, effort, prompt_version, cost_usd_est, outcome, created_at)
+    VALUES (?, 'generate', ?, 'claude-opus-5-5', 'medium', 'exercises-1', ?, 'ok', ?)`).run(job.id, job.targetKey, usd, at.toISOString());
+}
+
+test('Budget pro Person: Ist der eigene Anteil (USER_BUDGET_SHARE) heute verbraucht, wartet das Blatt auf «received» bis morgen; andere lesen weiter', async () => {
+  const context = setup();
+  const { db } = context;
+  const settings = settingsWith(null, { dailyBudgetUsd: 5 });
+  // Person A hat heute fast ihren ganzen Anteil (2,5 USD) verbraucht: Mit der Reserve eines Blatts (~0,8 USD) wäre er überschritten
+  const spent = settings.dailyBudgetUsd * USER_BUDGET_SHARE - 0.5;
+  spendAs(db, 'user-a', spent, NOW);
+  assert.ok(Math.abs(spentTodayBy(db, 'user-a', NOW) - spent) < 1e-9);
+  assert.equal(spentTodayBy(db, 'user-b', NOW), 0);
+  const ofA = await addSheet(context);
+  const ofB = await addSheet(context, { userId: 'user-b' });
+  const { ai, calls } = sheetAi({ objectives: [1] });
+  await runJobs(context, { ...settings, ai });
+
+  const job = jobRow(db, Number(ofA.job?.id));
+  assert.deepEqual([job.status, job.error, job.attempts, job.next_attempt_at], ['queued', 'user_budget', 0, nextBudgetDay(NOW).toISOString()]);
+  assert.deepEqual([sheetRow(db, ofA.id).status, sheetRow(db, ofA.id).error], ['received', null], 'wieder «received», nicht «reading»');
+  // Gelesen ist es schon (Text gespeichert); morgen geht es ohne neues Lesen weiter
+  assert.ok(db.prepare('SELECT 1 FROM sheet_text WHERE sheet_id = ?').get(ofA.id) || fs.existsSync(ofA.file), 'Inhalt noch da');
+  assert.deepEqual(listSheets(db, 'user-a', '901')[0].job, { status: 'queued', error: 'user_budget', nextAttemptAt: job.next_attempt_at });
+  assert.equal(db.prepare('SELECT count(*) AS n FROM generation WHERE target_key = ?').get(`sheet:${ofA.id}`)?.n, 0, 'nichts reserviert');
+  // Person B ist nicht betroffen
+  assert.equal(sheetRow(db, ofB.id).status, 'ready');
+  assert.equal(calls.length, 2, 'nur die zwei Aufrufe für das Blatt von B');
+
+  // Am nächsten Tag in Zürich geht es weiter; die Pause war kein Fehlversuch
+  await runJobs(context, { ...settings, ai }, { now: nextBudgetDay(NOW) });
+  assert.deepEqual([sheetRow(db, ofA.id).status, jobRow(db, Number(ofA.job?.id)).attempts], ['ready', 0]);
+});
+
+test('Budget pro Person: Ein Aufruf über dem Anteil einer Person scheitert sofort mit over_budget (ohne KI-Aufruf), auch wenn das Tagesbudget reichte', async () => {
+  const context = setup();
+  const { db } = context;
+  // 100 000 Zeichen reservieren etwa 1,3 USD: Das kleinste Tagesbudget (2 USD) deckt das, der Anteil einer Person (1 USD) nicht
+  const long = await addSheet(context, { content: `${'Subnetz '.repeat(12_500)}` });
+  const { ai, calls } = sheetAi({ objectives: [1] });
+  await runJobs(context, settingsWith(ai, { dailyBudgetUsd: MIN_DAILY_BUDGET_USD }));
+  assert.deepEqual([sheetRow(db, long.id).status, sheetRow(db, long.id).error], ['failed', 'over_budget']);
+  assert.equal(calls.length, 0);
+  assert.equal(USER_BUDGET_SHARE, 0.5);
 });

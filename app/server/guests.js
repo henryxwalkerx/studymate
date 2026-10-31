@@ -1,5 +1,6 @@
 // Gäste (Plugin anonymous von Better Auth): Übernahme ihrer Daten beim Login im selben
 // Browser, Aufräumen verwaister Gäste nach 30 Tagen und abgelaufener Anmeldelinks.
+import { scrubDeleted } from './db.js';
 
 /**
  * Übernahme beim Login, pro Tabelle mit Spalte user_id: ein SQL, das die Zeilen des Gasts
@@ -99,7 +100,21 @@ export function cleanupGuests(db, now = new Date()) {
       AND "createdAt" < ?
       AND NOT EXISTS (SELECT 1 FROM "session" s WHERE s."userId" = "user"."id" AND s."expiresAt" > ?)
   `).run(cutoff, now.toISOString());
+  if (Number(result.changes) > 0) scrubDeleted(db);
   return Number(result.changes);
+}
+
+/** Abgeschlossene Jobs (fertig oder gescheitert) bleiben so lange als Verlauf */
+export const JOB_RETENTION_DAYS = 30;
+
+/**
+ * Entfernt alte, abgeschlossene Jobs (das Kostenprotokoll in generation bleibt, ohne Job-Bezug).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {Date} [now]
+ */
+export function cleanupJobs(db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - JOB_RETENTION_DAYS * 24 * 60 * 60_000).toISOString();
+  return Number(db.prepare("DELETE FROM job WHERE status IN ('done', 'failed') AND updated_at < ?").run(cutoff).changes);
 }
 
 /**

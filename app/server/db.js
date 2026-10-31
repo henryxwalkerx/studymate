@@ -54,6 +54,20 @@ function configure(db) {
 }
 
 /**
+ * Nach dem Löschen von Personendaten: Mit WAL landen Änderungen zuerst in der -wal-Datei, und
+ * secure_delete überschreibt erst beim Checkpoint. TRUNCATE schreibt alles in die Datenbank,
+ * überschreibt dabei die gelöschten Seiten und leert die -wal-Datei.
+ * @param {DatabaseSync} db
+ */
+export function scrubDeleted(db) {
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch {
+    // Datenbank im Speicher (Tests) oder gerade beschäftigt: beim nächsten Mal
+  }
+}
+
+/**
  * Führt alle noch offenen Migrationen aus, jede in einer eigenen Transaktion.
  * @param {DatabaseSync} db
  * @param {Migration[]} migrations

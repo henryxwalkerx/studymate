@@ -309,4 +309,14 @@ export const MIGRATIONS = [
       ) STRICT;
     `),
   },
+  {
+    version: 8,
+    name: 'Indizes für Jobs',
+    up: (db) => db.exec(`
+      -- Neuester Job eines Ziels (Zustand auf dem Dashboard und in der Liste der Blätter) und Quoten
+      -- pro Person ohne Durchsuchen der ganzen Tabelle
+      CREATE INDEX job_target ON job (kind, target_key, id);
+      CREATE INDEX job_requester ON job (requested_by, kind, created_at);
+    `),
+  },
 ];

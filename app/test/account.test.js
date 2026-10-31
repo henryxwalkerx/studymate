@@ -255,10 +255,15 @@ test('Konto löschen mit Fragen aus Arbeitsblättern, Antworten, Ständen und Me
     assert.equal(res.status, 200, res.text);
     if (res.json.result.origin === 'sheet') {
       answeredSheet = true;
+      // Private Fragen lassen sich nicht melden (das Team sähe den Blattinhalt); eine Meldung aus der
+      // Zeit davor steht trotzdem in der Datenbank und muss beim Löschen mitgehen
       const reported = await request(server.port, 'POST', `/api/practice/rounds/${round.id}/report`, {
         headers, body: JSON.stringify({ position: round.current.position, reason: 'unclear' }),
       });
-      assert.equal(reported.status, 200, reported.text);
+      assert.deepEqual([reported.status, reported.json], [400, { error: 'not_reportable' }]);
+      const answered = db.prepare('SELECT question_id FROM answer WHERE round_id = ? AND position = ?').get(round.id, round.current.position);
+      db.prepare("INSERT INTO report (user_id, question_id, reason, created_at) VALUES (?, ?, 'unclear', ?)")
+        .run(account.id, Number(answered?.question_id), new Date().toISOString());
     }
     round = res.json.round;
   }

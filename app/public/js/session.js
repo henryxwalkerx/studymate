@@ -31,6 +31,9 @@ export const SESSION_EVENT = 'studymate:session';
 /** Aufklappbarer Bereich unter «Guest» bzw. dem Kürzel */
 const PANEL_ID = 'account-panel';
 const LEAVE_LABEL = 'Delete and leave';
+const DELETE_ACCOUNT_LABEL = 'Delete my account';
+/** Auskunft: alles, was StudyMate speichert, als JSON (Download, am Router vorbei) */
+const EXPORT_LINK = html`<a class="text-link" href="/api/account/export" download>Download my data</a>`;
 
 /** @returns {Promise<SessionInfo>} */
 export async function loadSession() {
@@ -141,8 +144,25 @@ export function renderAccount() {
           <span class="account-chevron" aria-hidden="true"></span>
         </button>
         <div class="account-panel" id="${PANEL_ID}" hidden>
-          <p>Signed in as <strong>${breakable}</strong>.</p>
-          <p>Your modules, test dates and practice progress are saved in this account.</p>
+          <div data-view="info">
+            <p>Signed in as <strong>${breakable}</strong>.</p>
+            <p>Your modules, test dates and practice progress are saved in this account.</p>
+            <div class="account-panel-actions">
+              ${EXPORT_LINK}
+              <a class="text-link" href="/privacy">Privacy</a>
+              <button class="btn btn-secondary" type="button" data-action="delete-account">Delete my account</button>
+            </div>
+          </div>
+          <div data-view="confirm" hidden>
+            <p id="delete-account-text" tabindex="-1"><strong>Delete your account?</strong> This permanently deletes your
+              account, modules, test dates, practice progress, worksheets and reports. You can download your data first.</p>
+            <div class="account-panel-actions">
+              <button class="btn btn-danger" type="button" data-action="confirm-delete-account"
+                aria-describedby="delete-account-text delete-account-error">${DELETE_ACCOUNT_LABEL}</button>
+              <button class="btn btn-secondary" type="button" data-action="cancel-delete-account">Cancel</button>
+            </div>
+            <p class="account-panel-error" id="delete-account-error"></p>
+          </div>
         </div>
       </div>
       <button class="btn btn-secondary" type="button" data-action="sign-out">Sign out</button>
@@ -164,6 +184,8 @@ export function renderAccount() {
           <div class="account-panel-actions">
             <a class="btn btn-primary" href="/login"${current}>Sign in</a>
             <button class="btn btn-secondary" type="button" data-action="leave-guest">Leave guest mode</button>
+            ${EXPORT_LINK}
+            <a class="text-link" href="/privacy">Privacy</a>
           </div>
         </div>
         <div data-view="confirm" hidden>
@@ -231,6 +253,15 @@ export async function continueAsGuest() {
   return session;
 }
 
+/** Eine noch nicht gesendete Antwort gehört zur bisherigen Person: beim Abmelden und Löschen weg */
+function forgetPendingAnswer() {
+  try {
+    localStorage.removeItem('studymate-pending-answer');
+  } catch {
+    // gesperrte Website-Daten: nichts gespeichert
+  }
+}
+
 /**
  * Abmelden: Erfolg lädt die App neu (dann bleibt nichts Privates stehen), ein Fehler wird gemeldet.
  * @param {HTMLButtonElement} button
@@ -246,6 +277,7 @@ async function signOut(button) {
   try {
     const res = await postAuth('/api/auth/sign-out');
     if (!res.ok) throw new Error(`Status ${res.status}`);
+    forgetPendingAnswer();
     announceAuthChange();
     flashSessionNotice();
     location.assign('/');
@@ -275,6 +307,7 @@ async function leaveGuestMode(button, refresh) {
   try {
     const res = await postAuth('/api/auth/delete-anonymous-user');
     if (res.ok) {
+      forgetPendingAnswer();
       announceAuthChange();
       flashSessionNotice();
       location.assign('/');
@@ -289,6 +322,43 @@ async function leaveGuestMode(button, refresh) {
   }
   button.removeAttribute('aria-disabled');
   button.textContent = LEAVE_LABEL;
+  if (inlineError?.isConnected) inlineError.textContent = problem;
+  showNotice(problem, 'problem');
+}
+
+/**
+ * «Delete my account»: Der Server meldet ab und löscht das Konto mit allem, was daran hängt.
+ * Erfolg lädt die App neu (mit der Meldung «… deleted»); ein Fehler wird gemeldet, der Knopf
+ * bleibt bedienbar und behält den Fokus.
+ * @param {HTMLButtonElement} button
+ * @param {() => Promise<void>} refresh Status neu laden
+ */
+async function deleteAccount(button, refresh) {
+  if (button.getAttribute('aria-disabled') === 'true') return;
+  const inlineError = document.getElementById('delete-account-error');
+  button.setAttribute('aria-disabled', 'true');
+  button.textContent = 'Deleting…';
+  if (inlineError) inlineError.textContent = '';
+  clearNotice();
+  let problem = "Deleting your account didn't work. Check your connection and try again.";
+  try {
+    const res = await fetch('/api/account/delete', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }),
+    });
+    if (res.ok) {
+      forgetPendingAnswer();
+      announceAuthChange();
+      flashSessionNotice('deleted');
+      location.assign('/');
+      return;
+    }
+    problem = res.status === 401 ? 'Your session has ended. Sign in again to delete your account.' : "Deleting your account didn't work. Try again.";
+    void refresh();
+  } catch {
+    // Netz weg: Meldung wie oben
+  }
+  button.removeAttribute('aria-disabled');
+  button.textContent = DELETE_ACCOUNT_LABEL;
   if (inlineError?.isConnected) inlineError.textContent = problem;
   showNotice(problem, 'problem');
 }
@@ -347,6 +417,18 @@ function setupAccountControls(slot, refresh) {
         break;
       case 'confirm-leave':
         void leaveGuestMode(control, refresh);
+        break;
+      case 'delete-account': {
+        const inlineError = inPanel('#delete-account-error');
+        if (inlineError) inlineError.textContent = '';
+        if (panel) showView(panel, 'confirm', inPanel('#delete-account-text'));
+        break;
+      }
+      case 'cancel-delete-account':
+        if (panel) showView(panel, 'info', inPanel('[data-action="delete-account"]'));
+        break;
+      case 'confirm-delete-account':
+        void deleteAccount(control, refresh);
         break;
       case 'sign-out':
         void signOut(control);

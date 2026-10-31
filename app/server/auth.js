@@ -76,7 +76,16 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
     // Fehler landen im catch von server.js (dort entschärft geloggt)
     onAPIError: { throw: true },
     // Diese Antworten enthalten das Session-Token; StudyMate fragt den Status über /api/session
-    disabledPaths: ['/get-session', '/list-sessions'],
+    // Was StudyMate nicht benutzt, ist abgeschaltet (z. B. update-user: Gäste könnten sonst Namen
+    // und Bild setzen). Benutzt werden: sign-in/magic-link, magic-link/verify, sign-in/anonymous,
+    // delete-anonymous-user, sign-out und /error (Rückfall von Better Auth)
+    disabledPaths: [
+      '/get-session', '/list-sessions', '/update-user', '/update-session', '/change-email', '/change-password',
+      '/set-password', '/delete-user', '/delete-user/callback', '/list-accounts', '/account-info', '/revoke-session',
+      '/revoke-sessions', '/revoke-other-sessions', '/link-social', '/unlink-account', '/get-access-token', '/refresh-token',
+      '/sign-in/social', '/sign-in/email', '/sign-up/email', '/callback/:id', '/request-password-reset', '/reset-password',
+      '/reset-password/:token', '/verify-email', '/send-verification-email', '/ok',
+    ],
     logger: {
       level: /** @type {const} */ ('warn'),
       // Better Auth gibt Eingaben roh aus (z. B. «Invalid callbackURL: …»): erst entschärfen

@@ -5,14 +5,21 @@ import { z } from 'zod';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
 
+// Steuer- und unsichtbare Zeichen (ausser Zeilenumbruch und Tab) haben in Fragen nichts zu suchen:
+// Sie könnten Terminals (npm run reports) oder die Anzeige verändern
+// eslint-disable-next-line no-control-regex -- genau diese Zeichen werden entfernt
+const CONTROL_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/** @param {z.ZodString} schema */
+const clean = (schema) => schema.transform((text) => text.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '').trim()).pipe(z.string().min(1));
+
 export const QuestionSchema = z.object({
   objective: z.number().int().min(1),
-  prompt: z.string().trim().min(1).max(1000),
-  options: z.array(z.string().trim().min(1).max(300)).length(4)
+  prompt: clean(z.string().trim().min(1).max(1000)),
+  options: z.array(clean(z.string().trim().min(1).max(300))).length(4)
     .refine((options) => new Set(options.map((option) => option.toLowerCase())).size === 4, 'Optionen müssen verschieden sein'),
   correct: z.number().int().min(0).max(3),
-  explanation: z.string().trim().min(1).max(2000),
-  hint: z.string().trim().min(1).max(500).nullable().default(null),
+  explanation: clean(z.string().trim().min(1).max(2000)),
+  hint: clean(z.string().trim().min(1).max(500)).nullable().default(null),
 });
 
 /** @typedef {z.infer<typeof QuestionSchema>} Question */
