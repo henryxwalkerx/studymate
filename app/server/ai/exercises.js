@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { addDays, zurichDay } from '../../shared/progress.js';
 import { AiError, EFFORT, MODEL, worstCaseCost } from './client.js';
 import { JobFailure, JobPause, enqueueJob, latestJob } from './jobs.js';
+import { getModule } from '../modules/store.js';
 import { QuestionSchema, saveQuestions } from '../practice/questions.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
@@ -368,7 +369,8 @@ export function logGeneration(db, job, objective, record, started, ended) {
  * Startet das Schreiben (oder «Try again»). Gibt den Zustand danach zurück.
  * @param {DatabaseSync} db
  * @param {AiSettings} settings
- * @param {{ number: string, version: number, objectives: number[], requestedBy: string }} request
+ * @param {{ number: string, version: number, objectives: number[], requestedBy: string | null }} request
+ *   requestedBy null: Sammelauftrag ohne Person (siehe startExercisesForModules)
  */
 export function startExercises(db, settings, { number, version, objectives, requestedBy }) {
   const status = exerciseStatus(db, settings, { number, version, objectives });
@@ -377,4 +379,24 @@ export function startExercises(db, settings, { number, version, objectives, requ
     return { started: true, status: exerciseStatus(db, settings, { number, version, objectives }) };
   }
   return { started: false, status };
+}
+
+/**
+ * Sammelauftrag (tools/write-exercises.js): Für jedes genannte Modul, das importiert ist und dem
+ * Aufgaben fehlen (oder dessen letzter Lauf gescheitert ist), einen Job ohne Person einstellen.
+ * Ohne Person zählen weder der Personenanteil am Budget noch die Tagesquote; das Tagesbudget
+ * aller gilt weiter (danach Pause bis Mitternacht in Zürich). Schreiben tut der Runner des Servers.
+ * @param {DatabaseSync} db
+ * @param {AiSettings} settings
+ * @param {Array<{ number: string, version: number }>} modules Katalogeinträge mit gültiger Version
+ * @returns {Array<{ number: string, version: number, started: boolean, status: ReturnType<typeof exerciseStatus> | null }>}
+ *   status null: Die Modulbeschreibung ist nicht importiert
+ */
+export function startExercisesForModules(db, settings, modules) {
+  return modules.map(({ number, version }) => {
+    const module = getModule(db, number, version);
+    if (!module) return { number, version, started: false, status: null };
+    const objectives = module.objectives.map((objective) => objective.number);
+    return { number, version, ...startExercises(db, settings, { number, version, objectives, requestedBy: null }) };
+  });
 }

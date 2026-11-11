@@ -10,6 +10,7 @@ Stand: 30. Oktober 2026, nach Schritt 10 und dem lokal machbaren Teil von Schrit
 | `npm run reports` / `npm run question:disable -- <id>` | Meldungen ansehen, Fragen sperren |
 | `npm run backup -- <ordner>` / `npm run restore -- <ordner> --yes` | sichern und zurückspielen |
 | `node tools/import-module.js`, `node tools/build-catalog.js` | Module vorbereiten (nur lokal, Inhalte des Modulbaukastens) |
+| `node --env-file-if-exists=var/studymate.env tools/write-exercises.js` | KI-Fragen für alle vorbereiteten Module einstellen, Stand zeigen |
 
 KI (nur mit Key **und** Zustimmung): `ANTHROPIC_API_KEY`, `STUDYMATE_MBK_AI_CONSENT=yes`, `STUDYMATE_AI_DAILY_BUDGET_USD` (Standard 5, mindestens 2; eine Person höchstens die Hälfte), Notschalter `STUDYMATE_AI_OFF=1`. Kosten pro Aufruf stehen in der Tabelle `generation`.
 

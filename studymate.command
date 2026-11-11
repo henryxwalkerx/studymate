@@ -16,4 +16,6 @@ fi
   sleep 0.1
 done) &
 
-node server.js
+# Lokale Einstellungen (API-Key, KI-Freigabe, Budget) aus var/studymate.env, falls vorhanden.
+# Die Datei liegt in var/ und kommt nie ins Repository.
+node --env-file-if-exists=var/studymate.env server.js

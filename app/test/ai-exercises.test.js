@@ -9,7 +9,7 @@ import { createAi, estimateCost, worstCaseCost } from '../server/ai/client.js';
 import { readConfig } from '../server/config.js';
 import {
   MIN_DAILY_BUDGET_USD, PROMPT_VERSION, QUESTIONS_PER_OBJECTIVE, USER_BUDGET_SHARE, aiUsable, budgetPause, exerciseJobHandler, ExerciseOutput,
-  exerciseStatus, moduleTarget, nextBudgetDay, spentToday, spentTodayBy, startExercises, systemPrompt,
+  exerciseStatus, moduleTarget, nextBudgetDay, spentToday, spentTodayBy, startExercises, startExercisesForModules, systemPrompt,
 } from '../server/ai/exercises.js';
 import { JobFailure, createJobRunner, enqueueJob, latestJob } from '../server/ai/jobs.js';
 import { MIGRATIONS } from '../server/migrations.js';
@@ -905,4 +905,47 @@ test('Kleinstes erlaubtes Tagesbudget (MIN_DAILY_BUDGET_USD): Gilt die KI als nu
   assert.equal(t.job()?.error, null,
     `Job wartet mit «${t.job()?.error}» (ab morgen wieder, jeden Tag): Reserve eines Aufrufs ${reserveFor(1).toFixed(2)} USD > Anteil ${share.toFixed(2)} USD`);
   assert.equal(t.status().state, 'done');
+});
+
+test('Sammelauftrag: Jobs ohne Person nur für importierte Module ohne fertige Aufgaben; Tagesquote und Personenanteil gelten nicht', async () => {
+  const fake = fakeAi();
+  const t = setup(fake.ai, {}, '2026-10-30T10:00:00.000Z', ['902', '903']);
+  const jobs = () => t.db.prepare("SELECT target_key, requested_by, total FROM job WHERE kind = 'generate' ORDER BY id").all()
+    .map((row) => [row.target_key, row.requested_by, row.total]);
+  // 903 ist schon fertig, 904 nicht importiert
+  t.db.prepare("INSERT INTO job (kind, target_key, status, done, total, attempts, requested_by, created_at, updated_at) VALUES ('generate', 'mv:903:2', 'done', 3, 3, 0, NULL, 'x', 'x')").run();
+  const insert = t.db.prepare(`INSERT INTO question (source_key, source, reviewed, module_number, module_version, objective_number, language,
+    prompt, options, correct_option, explanation, hint, created_at, updated_at) VALUES (?, 'ai', 0, '903', 2, ?, 'de', 'F', '["a","b","c","d"]', 0, 'E', NULL, 'x', 'x')`);
+  for (const objective of [1, 2, 3]) insert.run(`ai:903-2:o${objective}:q1`, objective);
+  // Die Tagesquote einer Person (5 Starts) wäre längst erschöpft; ein Sammelauftrag zählt sie nicht
+  for (let i = 0; i < 6; i++) {
+    t.db.prepare("INSERT INTO job (kind, target_key, status, done, total, attempts, requested_by, created_at, updated_at) VALUES ('generate', ?, 'failed', 0, 3, 0, 'person-a', ?, ?)")
+      .run(`mv:99${i}:1`, t.now().toISOString(), t.now().toISOString());
+  }
+  const modules = ['901', '902', '903', '904'].map((number) => ({ number, version: 2 }));
+
+  const first = startExercisesForModules(t.db, t.settings, modules);
+  assert.deepEqual(first.map((item) => [item.number, item.started, item.status?.state ?? null]),
+    [['901', true, 'queued'], ['902', true, 'queued'], ['903', false, 'done'], ['904', false, null]]);
+  assert.deepEqual(jobs().slice(-2), [['mv:901:2', null, 3], ['mv:902:2', null, 3]]);
+
+  // Nochmals: nichts doppelt, der Stand kommt zurück
+  const again = startExercisesForModules(t.db, t.settings, modules);
+  assert.deepEqual(again.map((item) => item.started), [false, false, false, false]);
+  assert.equal(jobs().length, 9);
+
+  await t.runner.drain();
+  assert.deepEqual(fake.calls.length, 6);
+  const after = startExercisesForModules(t.db, t.settings, modules);
+  assert.deepEqual(after.map((item) => [item.status?.state ?? null, item.status?.written ?? null]),
+    [['done', 24], ['done', 24], ['done', 3], [null, null]]);
+});
+
+test('Sammelauftrag ohne Freigabe (Zustimmung, Key, Notschalter): kein Job, der Zustand sagt ehrlich warum', () => {
+  for (const [overrides, state] of /** @type {const} */ ([[{ mbkConsent: false }, 'needs_consent'], [{ ai: null }, 'not_set_up'], [{ off: true }, 'off']])) {
+    const t = setup(fakeAi().ai, overrides);
+    const [result] = startExercisesForModules(t.db, t.settings, [{ number: '901', version: 2 }]);
+    assert.deepEqual([result.started, result.status?.state], [false, state]);
+    assert.equal(Number(t.db.prepare('SELECT count(*) AS n FROM job').get()?.n), 0);
+  }
 });

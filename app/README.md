@@ -64,6 +64,10 @@ StudyMate schreibt pro Handlungsziel 8 Übungsfragen auf Deutsch, einmal pro Mod
 | `STUDYMATE_AI_DAILY_BUDGET_USD` | Tagesbudget für alle KI-Aufrufe (Tag in Zürich), Standard 5, mindestens 2; eine Person höchstens die Hälfte. Jeder Aufruf reserviert vorab die höchstmöglichen Kosten; ist das Budget aufgebraucht, geht es am nächsten Tag weiter. |
 | `STUDYMATE_AI_OFF=1` | Notschalter: keine neuen KI-Aufrufe. |
 
+Lokal liest `studymate.command` diese Variablen aus `var/studymate.env` (falls vorhanden, Format `NAME=wert` pro Zeile). Die Datei liegt in `var/` und kommt nie ins Repository.
+
+Fragen für alle vorbereiteten Module auf einmal: `node --env-file-if-exists=var/studymate.env tools/write-exercises.js [<nr> …]`. Der Befehl stellt pro Modul einen Job ohne Person ein (keine Tagesquote, kein Personenanteil; das Tagesbudget gilt). Schreiben tut der laufende Server; derselbe Befehl zeigt danach den Stand und startet gescheiterte Module neu.
+
 - Jeder Aufruf steht in der Tabelle `generation` (Modell, effort, Prompt-Version, Tokens, geschätzte Kosten; keine Inhalte).
 - Die Arbeit läuft als Job: höchstens zwei Aufrufe gleichzeitig, ein Job pro Modulversion, Wiederaufnahme nach einem Neustart, Wartezeit bei Ratenlimits. Pro Person dürfen höchstens 5 Module am Tag neu geschrieben werden.
 - Gäste starten keine KI-Erzeugung (F8), üben aber, was schon geschrieben ist.
