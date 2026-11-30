@@ -21,3 +21,23 @@ blob-report/
 
 # macOS
 .DS_Store
+
+# Weitere Geheimnisse: Schlüssel und Zertifikate (.env* steht schon oben)
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs und Laufzeitdateien
+*.log
+npm-debug.log*
+*.pid
+coverage/
+
+# Editoren und Claude Code (persönliche Einstellungen)
+.vscode/
+.idea/
+.cursor/
+*.swp
+.claude/settings.local.json
+CLAUDE.local.md
