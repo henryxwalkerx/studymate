@@ -1,0 +1,4 @@
+# Zeilenenden immer LF, auch beim Klonen unter Windows (core.autocrlf).
+# Sonst stimmen die Prüfsummen von Lernfluss nicht mehr (npm run check:lernfluss)
+# und Shell-Skripte wie die Git-Hooks laufen nicht.
+* text=auto eol=lf
