@@ -1,7 +1,6 @@
 // Browser-Prüfung für StudyMate: jede Seite bei 375 px (Handy) und 1440 px, hell und dunkel.
 import { expect, test } from '@playwright/test';
 import { STUDYMATE_TEST_URL } from '../playwright.config.js';
-import { lastSignInLink } from './outbox.js';
 import {
   WCAG_TEXT_SPACING, axeViolations, collectPageErrors, overlappingElements, screenshotPath, settle, smallTapTargets,
   tabThrough, unlabeledFields, widthsFor, widthsWithOverflow,
@@ -99,16 +98,17 @@ test.describe('Anmeldung', () => {
   });
 
   const cases = [
-    ['', 'Enter your school email address. It ends in @stu.gbchur.ch.'],
-    ['max@gmail.com', 'Only school addresses ending in @stu.gbchur.ch can sign in.'],
-    ['max@evil.stu.gbchur.ch', 'Only school addresses ending in @stu.gbchur.ch can sign in.'],
-    ['max..muster@stu.gbchur.ch', 'Check your address. It should look like firstname.lastname@stu.gbchur.ch.'],
+    ['', 'Enter your email address.'],
+    ['max', 'Check your address. It should look like firstname.lastname@school.ch.'],
+    ['max@gmail', 'Check your address. It should look like firstname.lastname@school.ch.'],
+    ['max..muster@stu.gbchur.ch', 'Check your address. It should look like firstname.lastname@school.ch.'],
   ];
   for (const [value, message] of cases) {
     test(`«${value}»: Fehlermeldung, aria-invalid, Fokus im Feld, kein «Signed in»`, async ({ page }) => {
-      const input = page.getByRole('textbox', { name: 'School email' });
+      const input = page.getByRole('textbox', { name: 'Email' });
       await input.fill(value);
-      await page.getByRole('button', { name: 'Send sign-in link' }).click();
+      await page.getByLabel('Password').fill('richtig-langes-passwort');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       await expect(page.locator('#email-error')).toHaveText(message);
       await expect(input).toHaveAttribute('aria-invalid', 'true');
       await expect(input).toBeFocused();
@@ -116,17 +116,51 @@ test.describe('Anmeldung', () => {
     });
   }
 
-  test('gültige Adresse: Link wird erzeugt, die Seite sagt ehrlich, dass keine Mail verschickt wurde', async ({ page }, testInfo) => {
-    // Pro Lauf eindeutig: höchstens 3 Links pro Adresse und 15 Minuten
-    const email = `status.${testInfo.project.name}.${testInfo.repeatEachIndex}${testInfo.retry}.${Date.now().toString(36)}@stu.gbchur.ch`;
-    await page.getByRole('textbox', { name: 'School email' }).fill(`  ${email.toUpperCase()} `);
-    await page.keyboard.press('Enter');
-    const status = page.locator('.login-status');
-    await expect(status).toContainText('Sign-in link created – no email was sent');
-    await expect(status).toContainText(`The link for ${email} is in the terminal`);
-    await expect(page.locator('#email-error')).toBeEmpty();
-    expect(lastSignInLink(email), 'Link in der Outbox').toMatch(/\/login\/confirm#token=/);
-    await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-login-status.png`) });
+  test('Konto erstellen (jede Adresse), abmelden, mit Passwort wieder anmelden; falsches Passwort und zu kurzes Passwort', async ({ page }, testInfo) => {
+    const errors = collectPageErrors(page);
+    // Pro Lauf eindeutig; bewusst keine Schuladresse: Jede Adresse ist erlaubt
+    const email = `konto.${testInfo.project.name}.${testInfo.repeatEachIndex}${testInfo.retry}.${Date.now().toString(36)}@example.ch`;
+    const password = page.getByLabel('Password');
+    await page.getByRole('link', { name: 'Create an account' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Create an account');
+    await expect(page.getByText('At least 8 characters.')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Email' }).fill(`  ${email.toUpperCase()} `);
+    await password.fill('kurz');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.locator('#password-error')).toHaveText('Use at least 8 characters.');
+    await expect(password).toBeFocused();
+    await settle(page);
+    await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-login-create.png`) });
+
+    await password.fill('ein-gutes-passwort');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+    await expect(page.locator('#notice-status')).toHaveText(`Signed in as ${email}.`);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.locator('#notice-status')).toHaveText("You're signed out.");
+
+    await page.goto(`${STUDYMATE_TEST_URL}/login`);
+    await page.getByRole('textbox', { name: 'Email' }).fill(email);
+    await password.fill('falsches-passwort');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.locator('.login-status')).toHaveText('The email or the password is wrong.');
+
+    await password.fill('ein-gutes-passwort');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
+    await expect(page.locator('#notice-status')).toHaveText(`Signed in as ${email}.`);
+
+    // Zweites Konto mit derselben Adresse: freundlicher Hinweis
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.goto(`${STUDYMATE_TEST_URL}/login`);
+    await page.getByRole('link', { name: 'Create an account' }).click();
+    await page.getByRole('textbox', { name: 'Email' }).fill(email);
+    await password.fill('noch-ein-passwort');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.locator('#email-error')).toHaveText('There is already an account for this address. Sign in instead.');
+    // Erwartet: Der Browser meldet die Antworten 401 (falsches Passwort) und 422 (Adresse vergeben)
+    const expected = /status of (401|422) .*\/api\/auth\/sign-(in|up)\/email/;
+    expect(errors.filter((text) => !expected.test(text)), 'Konsolenfehler').toEqual([]);
   });
 
   test('«Continue without signing in» führt zur Startseite', async ({ page }) => {

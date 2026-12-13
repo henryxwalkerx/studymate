@@ -51,6 +51,32 @@
   margin-top: 0;
 }
 
+.login-password-label {
+  margin-top: 16px;
+}
+
+.field-hint {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.field-hint[hidden] {
+  display: none;
+}
+
+.login-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
 .login-submit {
   width: 100%;
   margin-top: 16px;

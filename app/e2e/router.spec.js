@@ -54,13 +54,13 @@ test('Link mit Sprungmarke auf eine andere Seite behält die Sprungmarke', async
 
 test('Sprungmarke auf derselben Seite zeichnet nicht neu: Eingabe und Meldung bleiben', async ({ page }) => {
   await page.goto(`${BASE}/login`);
-  await page.getByRole('textbox', { name: 'School email' }).fill('max@gmail.com');
-  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await page.getByRole('textbox', { name: 'Email' }).fill('max@gmail');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const alertBefore = await page.locator('#email-error').textContent();
   await addLink(page, { href: '#email' });
   await page.click('#test-link');
   await page.goBack();
-  expect(await page.locator('#email').inputValue()).toBe('max@gmail.com');
+  expect(await page.locator('#email').inputValue()).toBe('max@gmail');
   expect(await page.locator('#email-error').textContent()).toBe(alertBefore);
 });
 

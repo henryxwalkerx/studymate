@@ -98,7 +98,7 @@ function exercisesContent(exercises, { label, isAccount, practicePath }) {
     default:
       return isAccount
         ? html`<p class="exercise-state">Starting to write practice exercises for ${label}…</p>`
-        : html`<p class="exercise-state">No exercises have been written for ${label} yet. Sign in with your school email to have StudyMate write them.</p>`;
+        : html`<p class="exercise-state">No exercises have been written for ${label} yet. Sign in to have StudyMate write them.</p>`;
   }
 }
 
@@ -365,7 +365,7 @@ function watchExercises({ root, data, label, signal, reload, practicePath, isAcc
         return;
       }
       if (res.status === 401) return problem('Your session has ended. Reload the page to sign in again.');
-      if (res.status === 403) return problem('Writing exercises needs an account. Sign in with your school email.');
+      if (res.status === 403) return problem('Writing exercises needs an account. Sign in first.');
       if (res.status === 404) return problem(`${label} isn't available in StudyMate right now.`);
       if (!res.ok || !result.exercises) return problem("Exercise writing couldn't be started.", { retry: true });
       show(result.exercises);

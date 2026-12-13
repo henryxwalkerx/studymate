@@ -651,7 +651,7 @@ test('Gast mit KI: Hinweis zum Anmelden, kein Job; sind Übungen da, übt auch d
   const errors = collectPageErrors(page);
   const module = claimModule();
   const dashboard = `${AI_URL}/module/${module}`;
-  const signInText = `No exercises have been written for M${module} yet. Sign in with your school email to have StudyMate write them.`;
+  const signInText = `No exercises have been written for M${module} yet. Sign in to have StudyMate write them.`;
   const starts = exerciseStarts(page);
 
   // Ohne Session und als Gast: Hinweis, kein Start

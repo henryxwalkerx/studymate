@@ -39,6 +39,10 @@ const LOCAL_HOST_HEADER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 // falsche Adressen oder Protokolle vorgeben. Mit «Betrieb im Netz» neu entscheiden.
 const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip'];
 
+/** Danach Gelöschtes überschreiben: Gast verlassen oder Gast beim Anmelden übernommen */
+const SCRUB_AFTER = new Set([
+  '/api/auth/delete-anonymous-user', '/api/auth/magic-link/verify', '/api/auth/sign-in/email', '/api/auth/sign-up/email',
+]);
 /** Grösster Body für /api/auth/* (Better Auth liest sonst alles in den Speicher) */
 const AUTH_BODY_LIMIT = 16 * 1024;
 
@@ -208,7 +212,7 @@ export function createRequestHandler(app) {
         await app.authHandler(req, res);
         // «Leave guest mode» und Anmelden (Better Auth löscht dabei einen übernommenen Gast):
         // Gelöschtes wirklich überschreiben, auch in der -wal-Datei
-        if (url.pathname === '/api/auth/delete-anonymous-user' || url.pathname === '/api/auth/magic-link/verify') scrubDeleted(app.db);
+        if (SCRUB_AFTER.has(url.pathname)) scrubDeleted(app.db);
         return;
       }
       if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return await handleApi(app, req, res, url);

@@ -19,7 +19,7 @@ export function show(root) {
       <section class="panel" aria-labelledby="privacy-stored">
         <h2 class="panel-title" id="privacy-stored">What StudyMate stores</h2>
         <ul class="privacy-list">
-          <li><strong>Your account:</strong> your school email address and your sign-in sessions. StudyMate doesn't store
+          <li><strong>Your account:</strong> your email address, your password (stored only as a one-way hash, never readable) and your sign-in sessions. StudyMate doesn't store
             your IP address or browser details with a session.</li>
           <li><strong>As a guest:</strong> an anonymous account for this browser. It stays usable as long as you open StudyMate
             at least once a week; guests without an active session are deleted once they're 30 days old.</li>

@@ -251,3 +251,69 @@ test('Session läuft weiter: Verlängert Better Auth sie, bekommt der Browser ei
   assert.ok(new Date(String(row?.expiresAt)).getTime() > Date.now() + 6.9 * day, 'Session in der Datenbank verlängert');
   assert.equal((await session(cookiesFrom(aged.headers, cookie))).user?.isGuest, true, 'das neue Cookie gilt');
 });
+
+// Anmelden mit Passwort (seit 13.12.2026 der Weg auf der Anmeldeseite): jede Adresse
+/**
+ * @param {'sign-up' | 'sign-in'} kind
+ * @param {Record<string, unknown>} body
+ * @param {string} [cookie]
+ */
+const passwordRequest = (kind, body, cookie) => request(server.port, 'POST', `/api/auth/${kind}/email`, {
+  headers: sameOrigin(cookie), body: JSON.stringify(body),
+});
+
+test('Passwort: Konto mit beliebiger Adresse erstellen, Antwort ohne Token, Passwort nur gehasht, wieder anmelden', async () => {
+  const email = 'lea.beispiel@gmail.com';
+  const created = await passwordRequest('sign-up', { email, password: 'geheim-und-lang', name: 'lea.beispiel' });
+  assert.equal(created.status, 200, created.text);
+  assert.deepEqual(created.json, { ok: true });
+  const cookie = cookiesFrom(created.headers);
+  assert.match(cookie, /session_token=/);
+  assert.match(String(created.headers['set-cookie']), /HttpOnly/i);
+  assert.deepEqual((await session(cookie)).user, { isGuest: false, email });
+
+  const stored = server.app.db.prepare('SELECT a.password FROM account a JOIN "user" u ON u.id = a.userId WHERE u.email = ?').get(email);
+  assert.ok(stored?.password, 'Passwort gespeichert');
+  assert.ok(!String(stored.password).includes('geheim-und-lang'), 'Passwort nicht im Klartext');
+
+  const wrong = await passwordRequest('sign-in', { email, password: 'falsch-falsch' });
+  assert.equal(wrong.status, 401, wrong.text);
+  assert.equal(wrong.json?.code, 'INVALID_EMAIL_OR_PASSWORD');
+
+  const signedIn = await passwordRequest('sign-in', { email, password: 'geheim-und-lang' });
+  assert.equal(signedIn.status, 200, signedIn.text);
+  assert.deepEqual(signedIn.json, { ok: true });
+  assert.deepEqual((await session(cookiesFrom(signedIn.headers))).user, { isGuest: false, email });
+
+  const twice = await passwordRequest('sign-up', { email, password: 'anderes-passwort', name: 'x' });
+  assert.equal(twice.status, 422, twice.text);
+  assert.match(String(twice.json?.code), /^USER_ALREADY_EXISTS/);
+});
+
+test('Passwort: ungültige Adressen, nicht normalisierte Adressen und zu kurze Passwörter werden abgelehnt', async () => {
+  for (const email of ['max', 'max@gmail', 'max..muster@gmail.com', 'mäx@gmail.com', 'a@b@gmail.com', ' max@gmail.com', 'Max@Gmail.com']) {
+    const res = await passwordRequest('sign-up', { email, password: 'geheim-und-lang', name: 'x' });
+    assert.equal(res.status, 400, email);
+    assert.equal(res.json?.code, 'INVALID_EMAIL', email);
+  }
+  const short = await passwordRequest('sign-up', { email: 'kurz.passwort@gmail.com', password: 'kurz', name: 'x' });
+  assert.equal(short.status, 400, short.text);
+  assert.equal(short.json?.code, 'PASSWORD_TOO_SHORT');
+  const foreign = await request(server.port, 'POST', '/api/auth/sign-up/email', {
+    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ email: 'csrf.passwort@gmail.com', password: 'geheim-und-lang', name: 'x' }),
+  });
+  assert.equal(foreign.status, 403);
+});
+
+test('Passwort: Gast meldet sich an – der Gast wird zum Konto', async () => {
+  const guest = await request(server.port, 'POST', '/api/auth/sign-in/anonymous', { headers: sameOrigin(), body: '{}' });
+  const guestCookie = cookiesFrom(guest.headers);
+  const guestCount = () => Number(server.app.db.prepare('SELECT count(*) AS n FROM "user" WHERE "isAnonymous" = 1').get()?.n);
+  const guestsBefore = guestCount();
+  const created = await passwordRequest('sign-up', { email: 'gast.zu.konto@example.ch', password: 'geheim-und-lang', name: 'x' }, guestCookie);
+  assert.equal(created.status, 200, created.text);
+  const userCookie = cookiesFrom(created.headers, guestCookie);
+  assert.deepEqual((await session(userCookie)).user, { isGuest: false, email: 'gast.zu.konto@example.ch' });
+  assert.equal(guestCount(), guestsBefore - 1, 'der Gast wurde nach der Übernahme gelöscht');
+});

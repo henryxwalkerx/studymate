@@ -14,6 +14,10 @@ Stand: 30. Oktober 2026, nach Schritt 10 und dem lokal machbaren Teil von Schrit
 
 KI (nur mit Key **und** Zustimmung): `ANTHROPIC_API_KEY`, `STUDYMATE_MBK_AI_CONSENT=yes`, `STUDYMATE_AI_DAILY_BUDGET_USD` (Standard 5, mindestens 2; eine Person höchstens die Hälfte), Notschalter `STUDYMATE_AI_OFF=1`. Kosten pro Aufruf stehen in der Tabelle `generation`.
 
+## Anmeldung (seit 13. Dezember 2026)
+
+Die Anmeldeseite nutzt **E-Mail und Passwort** mit jeder Adresse (Entscheid: Schul-E-Mail nicht erzwingen). Es gibt keine Bestätigungsmail und kein «Passwort vergessen», weil StudyMate keine Mails verschickt. Ein vergessenes Passwort lässt sich nur lokal zurücksetzen (Konto löschen und neu anlegen). Der Magic Link für Schuladressen ist auf dem Server weiter da, die Seite fordert ihn aber nicht mehr an. Für den Betrieb im Netz: Passwort-Versuche pro Adresse begrenzen (heute nur 60 Anfragen pro Minute und IP).
+
 ## Vor dem Betrieb im Netz (Schritt 11) – Pflicht
 
 Aus dem Sicherheitsreview vom 30. Oktober 2026; lokal heute ohne Risiko, im Netz nicht:

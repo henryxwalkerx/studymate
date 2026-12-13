@@ -18,15 +18,16 @@ function uniqueEmail(testInfo, name) {
 }
 
 /**
- * Fordert über die Anmeldeseite einen Link an und gibt ihn zurück.
+ * Fordert einen Link an und gibt ihn zurück.
  * @param {import('@playwright/test').Page} page
  * @param {string} email
  */
 async function requestLink(page, email) {
-  await page.goto(`${STUDYMATE_TEST_URL}/login`);
-  await page.getByRole('textbox', { name: 'School email' }).fill(email);
-  await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Sign-in link created' })).toBeVisible();
+  // Die Anmeldeseite fordert keine Links mehr an (Passwort); die Bestätigungsseite gibt es weiter
+  const sent = await page.request.post(`${STUDYMATE_TEST_URL}/api/auth/sign-in/magic-link`, {
+    headers: { Origin: STUDYMATE_TEST_URL, 'Content-Type': 'application/json' }, data: JSON.stringify({ email }),
+  });
+  expect(sent.status()).toBe(200);
   const link = lastSignInLink(email);
   expect(link, 'Link in der Outbox').not.toBeNull();
   return /** @type {string} */ (link);
@@ -105,7 +106,7 @@ test('Ein Link funktioniert nur einmal: beim zweiten Öffnen gleich der Hinweis,
 
   await page.goto(link);
   await expect(page.getByText('This sign-in link has expired or was already used.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Request a new link' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Go to sign in' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
@@ -114,7 +115,7 @@ test('Bestätigungsseite ohne Token: Hinweis passend zur Entwicklung, kein nutzl
   await page.goto(`${STUDYMATE_TEST_URL}/login/confirm`);
   await expect(page.getByRole('alert').filter({ hasText: 'This page only works with a sign-in link.' }))
     .toContainText('In this development build, the link appears in the terminal where StudyMate is running.');
-  await expect(page.getByRole('link', { name: 'Request a sign-in link' })).toHaveAttribute('href', '/login');
+  await expect(page.getByRole('link', { name: 'Go to sign in' })).toHaveAttribute('href', '/login');
   await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
 });
 
@@ -125,7 +126,7 @@ test('Angemeldet: Anmelde- und Bestätigungsseite sagen es, statt ein Formular z
   await page.goto(`${STUDYMATE_TEST_URL}/login`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're already signed in");
   await expect(page.getByText(`You're signed in as ${email}.`)).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'School email' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Continue without signing in' })).toHaveCount(0);
 
   await page.goto(`${STUDYMATE_TEST_URL}/login/confirm`);
@@ -201,7 +202,7 @@ test('Bestätigungsseite: Netz weg beim Einlösen, der Link gilt weiter, der zwe
   await expect(page.locator('.login-status')).toHaveText("StudyMate can't be reached. Check your connection and try again.");
   await expect(button).not.toHaveAttribute('aria-disabled', 'true');
   await expect(button).toBeFocused();
-  await expect(page.getByRole('link', { name: 'Request a new link' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Go to sign in' })).toHaveCount(0);
 
   await page.unroute('**/api/auth/magic-link/verify**');
   await button.click();
@@ -313,7 +314,7 @@ test('Bestätigungsseite: «Try again» per Tastatur nach einem Netzfehler, der 
   await expect(intro).toBeFocused();
 });
 
-test('Angemeldet, Status noch unterwegs: Absenden auf /login schickt keinen Link, sondern sagt «already signed in»', async ({ page }, testInfo) => {
+test('Angemeldet, Status noch unterwegs: Absenden auf /login meldet nicht neu an, sondern sagt «already signed in»', async ({ page }, testInfo) => {
   const email = uniqueEmail(testInfo, 'slow-status');
   await signIn(page, email);
   await page.route('**/api/session', async (route) => {
@@ -322,10 +323,11 @@ test('Angemeldet, Status noch unterwegs: Absenden auf /login schickt keinen Link
   });
   await page.goto(`${STUDYMATE_TEST_URL}/login`);
   const typed = uniqueEmail(testInfo, 'not-sent');
-  await page.getByRole('textbox', { name: 'School email' }).fill(typed);
-  await page.getByRole('button', { name: 'Send sign-in link' }).click();
+  await page.getByRole('textbox', { name: 'Email' }).fill(typed);
+  await page.getByLabel('Password').fill('richtig-langes-passwort');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText("You're already signed in");
-  expect(lastSignInLink(typed), 'kein Link verschickt').toBeNull();
+  expect((await sessionUser(page))?.email, 'weiterhin dasselbe Konto').toBe(email);
 });
 
 test('Kopfzeile: Tab wird wieder sichtbar, niemand hat gewechselt – der Fokus bleibt auf «Sign out»', async ({ page }, testInfo) => {

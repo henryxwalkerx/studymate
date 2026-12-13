@@ -235,8 +235,8 @@ test('Better Auth: ungenutzte Endpunkte sind abgeschaltet (404) und ändern nich
     ['POST', '/revoke-session', { token: 'x' }], ['POST', '/revoke-sessions', {}], ['POST', '/revoke-other-sessions', {}],
     ['POST', '/link-social', { provider: 'google' }], ['POST', '/unlink-account', { providerId: 'google' }],
     ['POST', '/get-access-token', { providerId: 'google' }], ['POST', '/refresh-token', { providerId: 'google' }],
-    ['POST', '/sign-in/social', { provider: 'google' }], ['POST', '/sign-in/email', { email: 'alex.angriff@stu.gbchur.ch', password: 'bbbbbbbbbb' }],
-    ['POST', '/sign-up/email', { email: 'neu.konto@stu.gbchur.ch', password: 'bbbbbbbbbb', name: 'x' }], ['GET', '/callback/google?code=x&state=y', null],
+    // sign-in/email und sign-up/email sind seit 13.12.2026 offen (Anmelden mit Passwort, auth.test.js)
+    ['POST', '/sign-in/social', { provider: 'google' }], ['GET', '/callback/google?code=x&state=y', null],
     ['POST', '/request-password-reset', { email: 'alex.angriff@stu.gbchur.ch' }], ['POST', '/reset-password', { newPassword: 'bbbbbbbbbb', token: 'x' }],
     ['GET', '/reset-password/x?callbackURL=/', null], ['GET', '/verify-email?token=x', null], ['POST', '/send-verification-email', { email: 'alex.angriff@stu.gbchur.ch' }],
     ['GET', '/ok', null],

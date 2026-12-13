@@ -137,7 +137,7 @@ function uploadErrorText(code, name, kind, body) {
     case 'upload_in_progress': return 'Another upload is still running, maybe in another tab. Wait for it to finish and try again.';
     case 'invalid_name': return "This file name can't be used. Rename the file and try again.";
     case 'not_signed_in': return 'Your session has ended. Reload the page and sign in again.';
-    case 'account_required': return 'Uploading worksheets needs an account. Sign in with your school email and try again.';
+    case 'account_required': return 'Uploading worksheets needs an account. Sign in and try again.';
     case 'module_not_ready': return "This module isn't available in StudyMate right now, so the sheet wasn't uploaded.";
     default: return "The upload didn't go through. Check your connection and try again.";
   }
@@ -239,7 +239,7 @@ export function show(root, params) {
             ? 'Uploading worksheets needs an account, so your files stay with you. As a guest you can practise, but not upload.'
             : 'Uploading worksheets needs an account, so your files stay with you.'}</p>
           <div class="module-actions">
-            <a class="btn btn-primary" href="/login">Sign in with your school email</a>
+            <a class="btn btn-primary" href="/login">Sign in</a>
             <a class="text-link" href="${modulePath(number)}">Back to module</a>
           </div>`);
         return;

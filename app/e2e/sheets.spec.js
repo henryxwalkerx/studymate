@@ -1185,7 +1185,7 @@ for (const state of /** @type {const} */ (['no-session', 'guest', 'account'])) {
       await expect(fileInput(page)).toHaveCount(0);
       await expect(listHeading(page)).toHaveCount(0);
       await expect(main.getByRole('status')).toHaveText('');
-      const signIn = main.getByRole('link', { name: 'Sign in with your school email' });
+      const signIn = main.getByRole('link', { name: 'Sign in', exact: true });
       await expect(signIn).toHaveAttribute('href', '/login');
       await signIn.click();
       await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/login`);

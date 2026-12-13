@@ -106,7 +106,7 @@ export function show(root) {
       <div class="status-box status-box-problem" role="alert" tabindex="-1" data-focus>
         <p>${message}</p>
         ${retry ? html`<button class="btn btn-secondary confirm-retry" type="button" data-action="retry">Try again</button>` : ''}
-        ${newLink ? html`<a class="text-link" href="/login">Request a new link</a>` : ''}
+        ${newLink ? html`<a class="text-link" href="/login">Go to sign in</a>` : ''}
       </div>
     `);
     if (retry) area.querySelector('[data-action="retry"]')?.addEventListener('click', retry);
@@ -128,7 +128,7 @@ export function show(root) {
           <p>${session?.mailDelivery === 'email'
             ? 'This page only works with the sign-in link from your email.'
             : "This page only works with a sign-in link. In this development build, the link appears in the terminal where StudyMate is running."}</p>
-          <a class="text-link" href="/login">Request a sign-in link</a>
+          <a class="text-link" href="/login">Go to sign in</a>
         </div>
       `);
     }
