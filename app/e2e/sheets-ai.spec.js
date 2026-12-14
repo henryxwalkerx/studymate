@@ -1203,20 +1203,20 @@ test('Ohne KI: ehrliche Texte «not set up», keine Verarbeitung, keine Abfragen
   await sessionLoaded;
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: 'Scan your own material' })).toHaveCount(0);
-  await expect(page.getByText('Upload a worksheet and StudyMate reads it')).toBeHidden();
+  await expect(page.getByText('Upload a worksheet and I read it')).toBeHidden();
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Mit KI: Startseite zeigt «Scan your own material» als dritte Karte', async ({ page }) => {
+test('Mit KI: Startseite zeigt «Scan your own material» als sechsten Punkt', async ({ page }) => {
   const errors = collectPageErrors(page);
   const session = await (await page.request.get(`${AI_URL}/api/session`)).json();
   expect(session.features).toEqual({ exercises: true, sheets: true });
   await page.goto(AI_URL);
-  const cards = page.getByRole('region', { name: 'What StudyMate does' });
-  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['Built around your module', 'Scan your own material', 'Study on the way']);
-  const card = cards.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Scan your own material' }) });
+  const features = page.getByRole('region', { name: 'What I do' });
+  const card = features.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Scan your own material' }) });
   await expect(card).toBeVisible();
-  await expect(card.locator('p')).toHaveText('Upload a worksheet and StudyMate reads it, then writes new questions from it.');
+  await expect(features.getByRole('heading', { level: 3 })).toHaveCount(6);
+  await expect(card.locator('p')).toHaveText('Upload a worksheet and I read it, then write new questions from it.');
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 

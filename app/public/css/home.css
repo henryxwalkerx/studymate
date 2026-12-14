@@ -1,24 +1,258 @@
 /* =========================================================
-   StudyMate – Startseite mit Modulsuche
+   StudyMate – Startseite im Jack-Look (immer dunkel, Abschnitt
+   «What I do» weiss). Mobile first ab 320 px.
    ========================================================= */
 
-.hero {
+/* Startseite: Seitenhintergrund (auch unter der Fusszeile) immer im Jack-Dunkel, in Hell und Dunkel.
+   home.js setzt die Klasse auf <body> und entfernt sie beim Verlassen. */
+body.jack-page {
+  background: var(--jack-bg);
+}
+
+body.jack-page .site-footer {
+  color: var(--jack-ink);
+  --focus: var(--jack-focus);
+}
+
+body.jack-page .topbar {
+  --focus: var(--jack-focus-mid);
+}
+
+body.jack-page .site-footer .text-link {
+  color: var(--jack-ink);
+}
+
+.jack {
+  overflow-x: clip;
+  background: var(--jack-bg);
+  color: var(--jack-ink);
+  font-family: var(--font-display);
+  --focus: var(--jack-focus);
+}
+
+.jack :focus-visible {
+  outline-color: var(--jack-focus);
+}
+
+/* Verlaufsschrift für grosse Titel; color bleibt als Rückfall (und für Kontrastprüfungen) */
+.hero-heading {
+  color: var(--jack-ink);
+  background: var(--jack-heading);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.jack-section-title {
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 12vw, 160px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* ---------- Einblenden (motion.js setzt .fade und die Variablen) ---------- */
+
+.fade {
+  opacity: 0;
+  transform: translate3d(var(--fade-x, 0), var(--fade-y, 30px), 0);
+  transition:
+    opacity var(--fade-duration, 0.7s) cubic-bezier(0.25, 0.1, 0.25, 1) var(--fade-delay, 0s),
+    transform var(--fade-duration, 0.7s) cubic-bezier(0.25, 0.1, 0.25, 1) var(--fade-delay, 0s);
+}
+
+.fade.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- Knöpfe ---------- */
+
+.jack-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 12px 32px;
+  border: 0;
+  border-radius: 999px;
+  outline: 2px solid var(--jack-paper);
+  outline-offset: -3px;
+  background: var(--jack-cta);
+  box-shadow: var(--jack-cta-shadow);
+  color: var(--jack-paper);
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.2s var(--ease), filter 0.2s;
+}
+
+.jack-cta:hover {
+  filter: brightness(1.12);
+  transform: translateY(-2px);
+}
+
+/* Fokus: zusätzlich zum weissen Innenrand ein Ring aussen */
+.jack-cta:focus-visible {
+  outline: 2px solid var(--jack-paper);
+  outline-offset: -3px;
+  box-shadow: var(--jack-cta-shadow), 0 0 0 3px var(--jack-bg), 0 0 0 6px var(--jack-focus);
+}
+
+.jack-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 12px 28px;
+  border: 2px solid var(--jack-ink);
+  border-radius: 999px;
+  color: var(--jack-ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background-color 0.2s;
+}
+
+.jack-ghost:hover {
+  background: var(--jack-ink-soft);
+}
+
+/* ---------- 1. Hero ---------- */
+
+.jack-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - var(--topbar-height));
+}
+
+.jack-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 24px 0;
+}
+
+.jack-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--jack-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition: opacity 0.2s;
+}
+
+.jack-nav a:hover {
+  opacity: 0.7;
+}
+
+.jack-title-wrap {
+  overflow: hidden;
+  margin-top: 24px;
+  padding: 0 8px;
+}
+
+/* fitText (motion.js) passt die Grösse an die Breite an; ohne JavaScript gilt 13vw */
+.jack-title {
+  width: max-content;
+  max-width: none;
+  margin: 0 auto;
+  font-family: var(--font-display);
+  font-size: 13vw;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.jack-portrait {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: 240px;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.jack-portrait-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: auto;
+}
+
+.jack-hero-bottom {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-top: auto;
+  padding: 0 24px 28px;
+}
+
+.jack-tagline {
+  max-width: 160px;
+  color: var(--jack-ink);
+  font-size: clamp(0.75rem, 1.4vw, 1.5rem);
+  font-weight: 300;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+/* ---------- 2. Modulsuche und Laufband ---------- */
+
+.jack-find {
+  padding: 96px 0 40px;
+}
+
+.jack-find-inner {
   max-width: 760px;
   margin: 0 auto;
-  padding-top: 24px;
-  text-align: center;
+  padding: 0 20px;
+}
+
+.jack-find-title {
+  font-size: clamp(2.6rem, 11vw, 140px);
 }
 
 .module-search {
-  margin-top: 28px;
+  margin-top: 32px;
   text-align: left;
+}
+
+.jack-search-label {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--jack-ink);
+  font-size: clamp(1rem, 2vw, 1.35rem);
+  font-weight: 500;
+  text-align: center;
 }
 
 /* Handy: Feld und Knopf untereinander, damit der Platzhalter ganz sichtbar bleibt */
 .search-row {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .search-field {
@@ -30,22 +264,35 @@
 .search-field .icon {
   position: absolute;
   top: 50%;
-  left: 14px;
-  color: var(--muted);
+  left: 18px;
+  color: var(--jack-ink);
   transform: translateY(-50%);
   pointer-events: none;
 }
 
-.search-input {
-  min-height: 52px;
-  padding-left: 44px;
+/* Auf der Startseite immer dunkel, unabhängig vom Farbschema */
+.jack .search-input {
+  min-height: 56px;
+  padding-left: 50px;
+  border-color: var(--jack-ink);
+  border-radius: 999px;
+  background: var(--jack-bg);
+  color: var(--jack-paper);
   font-size: 1.05rem;
 }
 
-.search-row .btn {
-  min-height: 52px;
-  white-space: normal;
-  text-align: center;
+.jack .search-input::placeholder {
+  color: var(--jack-ink);
+  opacity: 0.75;
+}
+
+.jack .search-input:focus {
+  border-color: var(--jack-focus);
+}
+
+.jack-cta-button {
+  min-height: 56px;
+  font-size: 0.9rem;
 }
 
 .search-message {
@@ -58,62 +305,601 @@
   padding: 0;
 }
 
+/* Auch auf Modul-, Fortschritts- und Arbeitsblattseite (module-alert) */
 .search-error {
   color: var(--danger-text);
   font-weight: 600;
 }
 
-.search-status {
-  padding: 12px 16px;
-  border-radius: var(--radius);
-  background: var(--primary-soft);
-  color: var(--text-strong);
+.jack .search-error {
+  color: var(--jack-focus);
+  text-align: center;
 }
 
-.feature-cards {
-  max-width: 760px;
-  margin: 32px auto 0;
+.jack .my-modules {
+  margin-top: 40px;
 }
 
-.feature-list {
-  display: grid;
+.jack .panel-title {
+  color: var(--jack-ink);
+}
+
+.jack .my-module {
+  border-color: var(--jack-tile-border);
+  background: var(--jack-tile);
+  color: var(--jack-ink);
+}
+
+.jack .my-module-title {
+  color: var(--jack-paper);
+}
+
+.jack .my-module-meta {
+  color: var(--jack-ink);
+}
+
+.marquee {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  margin: 0;
+  margin-top: 72px;
+}
+
+.marquee-row {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+}
+
+.marquee-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+  width: 300px;
+  height: 190px;
+  padding: 20px 22px;
+  border: 1px solid var(--jack-tile-border);
+  border-radius: 16px;
+  background: var(--jack-tile);
+  color: var(--jack-ink);
+  transition: border-color 0.2s;
+}
+
+.marquee-tile:nth-child(3n + 1) {
+  background: var(--jack-panel-1);
+}
+
+.marquee-tile:nth-child(5n + 3) {
+  background: var(--jack-panel-2);
+}
+
+.marquee-tile:hover {
+  border-color: var(--jack-ink);
+}
+
+.marquee-number {
+  color: var(--jack-paper);
+  font-size: 3.4rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.marquee-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+/* ---------- 3. About me ---------- */
+
+.jack-about {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100svh;
+  padding: 80px 20px;
+}
+
+.jack-deco {
+  position: absolute;
+  height: auto;
+  pointer-events: none;
+}
+
+.jack-deco-tl {
+  top: 4%;
+  left: 1%;
+  width: 110px;
+}
+
+.jack-deco-bl {
+  bottom: 8%;
+  left: 3%;
+  width: 100px;
+}
+
+.jack-deco-tr {
+  top: 4%;
+  right: 1%;
+  width: 110px;
+}
+
+.jack-deco-br {
+  bottom: 8%;
+  right: 3%;
+  width: 110px;
+}
+
+.jack-about-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 64px;
+}
+
+.jack-about-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+}
+
+.jack-about-text {
+  max-width: 560px;
+  color: var(--jack-ink);
+  font-size: clamp(1rem, 2vw, 1.35rem);
+  font-weight: 500;
+  line-height: 1.65;
+  text-align: center;
+}
+
+/* Wörter nicht mitten im Wort umbrechen */
+.reveal-word {
+  display: inline-block;
+}
+
+.reveal-char {
+  transition: opacity 0.1s linear;
+}
+
+/* ---------- 4. What I do (weiss) ---------- */
+
+.jack-features {
+  padding: 80px 20px;
+  border-radius: 40px 40px 0 0;
+  background: var(--jack-paper);
+  color: var(--jack-paper-ink);
+}
+
+.jack-features-title {
+  margin-bottom: 64px;
+  color: var(--jack-paper-ink);
+}
+
+.jack-feature-list {
+  max-width: 64rem;
+  margin: 0 auto;
   padding: 0;
   list-style: none;
 }
 
-.feature-card {
+.jack-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 32px 0;
+  border-top: 1px solid var(--jack-line);
+}
+
+.jack-feature:last-child {
+  border-bottom: 1px solid var(--jack-line);
+}
+
+.jack-number {
+  flex-shrink: 0;
+  min-width: 1.3em;
+  color: var(--jack-paper-ink);
+  font-size: clamp(3rem, 10vw, 140px);
+  font-weight: 900;
+  line-height: 0.85;
+}
+
+.jack-number-light {
+  color: var(--jack-ink);
+}
+
+.jack-feature-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.jack-feature-name {
+  color: var(--jack-paper-ink);
+  font-size: clamp(1rem, 2.2vw, 2.1rem);
+  font-weight: 500;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.jack-feature-text {
+  max-width: 42rem;
+  color: var(--jack-paper-muted);
+  font-size: clamp(0.85rem, 1.6vw, 1.25rem);
+  font-weight: 300;
+  line-height: 1.6;
+}
+
+/* ---------- 5. How it works (gestapelte Karten) ---------- */
+
+.jack-how {
+  position: relative;
+  z-index: 1;
+  margin-top: -40px;
+  padding: 80px 16px 120px;
+  border-radius: 40px 40px 0 0;
+  background: var(--jack-bg);
+}
+
+.stack {
+  margin: 56px auto 0;
+  padding: 0;
+  list-style: none;
+  max-width: 1200px;
+}
+
+.stack-slot {
+  height: 85vh;
+}
+
+.stack-slot:last-child {
+  height: auto;
+}
+
+.stack-card {
+  position: sticky;
+  top: calc(var(--topbar-height) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
   padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  border: 2px solid var(--jack-ink);
+  border-radius: 40px;
+  background: var(--jack-bg);
+  transform-origin: top center;
 }
 
-.feature-title {
-  margin-bottom: 4px;
-  color: var(--text-strong);
-  font-size: 1.05rem;
+.stack-slot:nth-child(2) .stack-card {
+  top: calc(var(--topbar-height) + 52px);
+}
+
+.stack-slot:nth-child(3) .stack-card {
+  top: calc(var(--topbar-height) + 80px);
+}
+
+.stack-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 8px 8px 0;
+}
+
+.stack-name {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.stack-category {
+  color: var(--jack-ink);
+  font-size: 0.85rem;
+  font-weight: 300;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.stack-title {
+  color: var(--jack-paper);
+  font-size: clamp(1.25rem, 3vw, 2.4rem);
+  font-weight: 600;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.stack-panels {
+  display: flex;
+  gap: 12px;
+}
+
+.stack-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 40%;
+}
+
+.stack-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28px;
+  color: var(--jack-paper);
+  font-size: clamp(1.1rem, 3.4vw, 3rem);
   font-weight: 800;
+  text-transform: uppercase;
+  overflow: hidden;
 }
 
-@media (min-width: 480px) {
+.stack-panel-1 {
+  background: var(--jack-panel-1);
+}
+
+.stack-panel-2 {
+  background: var(--jack-panel-2);
+}
+
+.stack-panel-3 {
+  background: var(--jack-panel-3);
+}
+
+.stack-panel-small {
+  height: clamp(110px, 16vw, 230px);
+}
+
+.stack-panel-medium {
+  height: clamp(140px, 22vw, 340px);
+}
+
+.stack-panel-tall {
+  flex: 1;
+}
+
+.stack-panel-tall .icon {
+  width: 38%;
+  height: auto;
+  stroke-width: 2.5;
+}
+
+/* ---------- Grössere Bildschirme ---------- */
+
+@media (min-width: 640px) {
+  .jack-nav {
+    padding: 24px 40px 0;
+  }
+
+  .jack-title-wrap {
+    margin-top: 16px;
+  }
+
+  .jack-portrait {
+    top: auto;
+    bottom: 0;
+    width: 340px;
+    translate: -50% 0;
+  }
+
+  .jack-hero-bottom {
+    padding: 0 32px 32px;
+  }
+
+  .jack-tagline {
+    max-width: 220px;
+  }
+
+  .jack-cta {
+    padding: 14px 40px;
+    font-size: 0.875rem;
+  }
+
   .search-row {
     flex-direction: row;
   }
+
+  .jack-find {
+    padding-top: 128px;
+  }
+
+  .jack-about {
+    padding: 80px 32px;
+  }
+
+  .jack-deco-tl,
+  .jack-deco-tr {
+    width: 150px;
+  }
+
+  .jack-deco-tl {
+    left: 2%;
+  }
+
+  .jack-deco-tr {
+    right: 2%;
+  }
+
+  .jack-deco-bl {
+    left: 6%;
+    width: 130px;
+  }
+
+  .jack-deco-br {
+    right: 6%;
+    width: 150px;
+  }
+
+  .jack-about-inner {
+    gap: 80px;
+  }
+
+  .jack-about-block {
+    gap: 56px;
+  }
+
+  .jack-features {
+    padding: 96px 32px;
+    border-radius: 50px 50px 0 0;
+  }
+
+  .jack-features-title {
+    margin-bottom: 80px;
+  }
+
+  .jack-feature {
+    gap: 32px;
+    padding: 40px 0;
+  }
+
+  .jack-how {
+    margin-top: -48px;
+    padding: 96px 24px 140px;
+    border-radius: 50px 50px 0 0;
+  }
+
+  .stack-card {
+    padding: 24px;
+    border-radius: 50px;
+  }
+
+  .stack-panel {
+    border-radius: 40px;
+  }
+
+  .marquee-tile {
+    width: 420px;
+    height: 270px;
+    padding: 28px 30px;
+  }
+
+  .marquee-number {
+    font-size: 5rem;
+  }
+
+  .marquee-name {
+    font-size: 1.2rem;
+  }
 }
 
-@media (min-width: 720px) {
-  .feature-list {
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+@media (min-width: 768px) {
+  .jack-nav {
+    padding-top: 32px;
   }
 
-  .hero {
-    padding-top: 56px;
+  .jack-nav a {
+    font-size: 1.125rem;
   }
 
-  .module-search {
-    margin-top: 36px;
+  .jack-title-wrap {
+    margin-top: 4px;
+  }
+
+  .jack-portrait {
+    width: 420px;
+  }
+
+  .jack-hero-bottom {
+    padding: 0 40px 40px;
+  }
+
+  .jack-tagline {
+    max-width: 260px;
+  }
+
+  .jack-cta {
+    padding: 16px 48px;
+    font-size: 1rem;
+  }
+
+  .jack-find {
+    padding-top: 160px;
+  }
+
+  .jack-about {
+    padding: 80px 40px;
+  }
+
+  .jack-deco-tl,
+  .jack-deco-tr {
+    width: 200px;
+  }
+
+  .jack-deco-tl {
+    left: 4%;
+  }
+
+  .jack-deco-tr {
+    right: 4%;
+  }
+
+  .jack-deco-bl {
+    left: 10%;
+    width: 170px;
+  }
+
+  .jack-deco-br {
+    right: 10%;
+    width: 200px;
+  }
+
+  .jack-about-inner {
+    gap: 96px;
+  }
+
+  .jack-about-block {
+    gap: 64px;
+  }
+
+  .jack-features {
+    padding: 128px 40px;
+    border-radius: 60px 60px 0 0;
+  }
+
+  .jack-features-title {
+    margin-bottom: 112px;
+  }
+
+  .jack-feature {
+    padding: 48px 0;
+  }
+
+  .jack-how {
+    margin-top: -56px;
+    padding: 128px 40px 160px;
+    border-radius: 60px 60px 0 0;
+  }
+
+  .stack-card {
+    top: calc(var(--topbar-height) + 40px);
+    padding: 32px;
+    border-radius: 60px;
+  }
+
+  .stack-slot:nth-child(2) .stack-card {
+    top: calc(var(--topbar-height) + 68px);
+  }
+
+  .stack-slot:nth-child(3) .stack-card {
+    top: calc(var(--topbar-height) + 96px);
+  }
+
+  .stack-panel {
+    border-radius: 50px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .jack-nav a {
+    font-size: 1.4rem;
+  }
+
+  .jack-portrait {
+    width: 500px;
   }
 }

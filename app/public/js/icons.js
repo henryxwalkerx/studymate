@@ -19,5 +19,6 @@ export const icons = {
   check: svg('<path d="M20 6 9 17l-5-5"/>'),
   cross: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
   upload: svg('<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>', 28),
+  trend: svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>'),
   file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/>'),
 };

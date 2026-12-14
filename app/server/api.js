@@ -390,6 +390,17 @@ export async function handleApi(app, req, res, url) {
       return sendJson(res, result.started ? 202 : 200, { started: result.started, exercises: result.status });
     }
 
+    // Alle Module, die sich gerade öffnen lassen (Startseite: Laufband). Nur Nummer und Titel aus
+    // dem lokalen Katalog; ohne Katalog ist die Liste leer.
+    if (url.pathname === '/api/modules') {
+      if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
+      const modules = [...app.catalog.values()]
+        .filter((entry) => lookupModule(app, entry.number).state === 'ready')
+        .sort((a, b) => a.number.localeCompare(b.number))
+        .map((entry) => ({ number: entry.number, title: entry.title }));
+      return sendJson(res, 200, { modules });
+    }
+
     if (url.pathname === '/api/my-modules') {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
       const user = await currentUser(app, req, res);

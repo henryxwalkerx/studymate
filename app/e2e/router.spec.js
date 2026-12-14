@@ -113,7 +113,7 @@ test('Zurück und Vor: richtige Seite, Fokus auf der h1, aria-current folgt', as
   await page.getByRole('link', { name: 'Sign in' }).click();
   await page.goBack();
   const back = await state(page);
-  expect(back.h1).toBe('Learn smarter for your IT modules.');
+  expect(back.h1).toBe("Hi, I'm Jack");
   expect(back.active).toBe('h1');
   expect(back.signInCurrent).toBeNull();
   await page.goForward();

@@ -13,7 +13,9 @@
 
 ## Aussehen
 
-- Look von Lernfluss: Farben, Systemschrift, Hell/Dunkel mit Umschalter.
+- Jack-Look (seit Dezember 2026): Dunkel ist fast schwarz mit kühlem Hellgrau und Lila/Magenta-Akzenten, Hell nutzt dieselben Akzente; Hell/Dunkel mit Umschalter. Schrift Kanit, falls installiert, sonst Systemschrift.
+- Die Startseite (`views/home.js`, `css/home.css`) ist immer dunkel und nutzt die festen `--jack-*`-Tokens. Bewegung steht in `js/motion.js` und entfällt bei «Bewegung reduzieren».
+- Jack (`public/img/jack.webp`) ist eine erfundene, mit KI (Kittl) erzeugte Figur, keine echte Person. Die Deko-Bilder sind eigene SVGs. Keine fremden Bilder einbinden oder verlinken.
 - Farben nur als Tokens in `public/css/tokens.css`, nie als Hex-Wert in anderen Dateien.
 - Bausteine (Klassen) stehen in `public/css/base.css`: `.btn` mit `-primary`/`-secondary`/`-ghost`/`-danger` (endgültige Aktionen wie Gastdaten löschen)/`-lg`, `.input`, `.chip`, `.page`, `.display-title`, `.lead`, `.visually-hidden`.
 

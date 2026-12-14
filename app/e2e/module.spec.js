@@ -61,7 +61,7 @@ test('Dashboard ohne Session: Handlungsziele, Quelle, offizieller Link, Hinweis 
 
 test('Startseite → Modul → «Start page» → Zurück/Vor: Fokus und Titel stimmen', async ({ page }) => {
   await page.goto(STUDYMATE_TEST_URL);
-  await page.getByRole('textbox', { name: 'Module number' }).fill('m 901');
+  await page.getByRole('textbox', { name: 'Which module are you learning?' }).fill('m 901');
   await page.getByRole('button', { name: 'Look up' }).click();
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toHaveText(TITLE_901);
@@ -69,14 +69,14 @@ test('Startseite → Modul → «Start page» → Zurück/Vor: Fokus und Titel s
 
   await page.getByRole('link', { name: 'Start page' }).click();
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
-  await expect(heading).toHaveText('Learn smarter for your IT modules.');
+  await expect(heading).toHaveText("Hi, I'm Jack");
   await expect(heading).toBeFocused();
   await expect(page).toHaveTitle('StudyMate');
 
   await page.goBack();
   await expect(heading).toHaveText(TITLE_901);
   await page.goForward();
-  await expect(heading).toHaveText('Learn smarter for your IT modules.');
+  await expect(heading).toHaveText("Hi, I'm Jack");
 });
 
 const UNAVAILABLE = [
@@ -243,7 +243,7 @@ test('Zurück während des Ladens: Die verspätete Antwort ersetzt die Startseit
     await route.continue().catch(() => {});
   });
   await page.goto(STUDYMATE_TEST_URL);
-  await page.getByRole('textbox', { name: 'Module number' }).fill('901');
+  await page.getByRole('textbox', { name: 'Which module are you learning?' }).fill('901');
   await page.getByRole('button', { name: 'Look up' }).click();
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toHaveText('Looking up M901');
@@ -251,10 +251,10 @@ test('Zurück während des Ladens: Die verspätete Antwort ersetzt die Startseit
   await expect(page.getByRole('main').locator('.module-status')).toHaveText('Looking up the official module description…');
 
   await page.goBack();
-  await expect(heading).toHaveText('Learn smarter for your IT modules.');
+  await expect(heading).toHaveText("Hi, I'm Jack");
   release();
   await page.waitForTimeout(500);
-  await expect(heading).toHaveText('Learn smarter for your IT modules.');
+  await expect(heading).toHaveText("Hi, I'm Jack");
   await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/`);
 });
 
@@ -325,7 +325,7 @@ test('Screenreader: Nach dem Laden bekommt eine neue Überschrift den Fokus (wir
     await gate;
     await route.continue().catch(() => {});
   });
-  await page.getByRole('textbox', { name: 'Module number' }).fill('901');
+  await page.getByRole('textbox', { name: 'Which module are you learning?' }).fill('901');
   await page.getByRole('button', { name: 'Look up' }).click();
   const heading = page.getByRole('heading', { level: 1 });
   await expect(heading).toHaveText('Looking up M901');

@@ -297,14 +297,13 @@ test('Ohne KI: «isn\'t set up», kein Job, keine Karten auf der Startseite; Mel
   const session = await (await page.request.get(`${STUDYMATE_TEST_URL}/api/session`)).json();
   expect(session.features).toEqual({ exercises: false, sheets: false });
 
-  // Startseite ohne die Karten (sie behaupteten eine Funktion, die dieser Server nicht hat)
+  // Startseite ohne «Scan your own material» (behauptete eine Funktion, die dieser Server nicht hat)
   const sessionLoaded = page.waitForResponse((res) => res.url().endsWith('/api/session'));
   await page.goto(STUDYMATE_TEST_URL);
   await sessionLoaded;
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('.feature-cards')).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Built around your module' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Study on the way' })).toHaveCount(0);
+  await expect(page.locator('[data-feature="sheets"]')).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Scan your own material' })).toHaveCount(0);
 
   // «Report a problem» gibt es auch bei Entwicklungsfragen (alles ausser Arbeitsblättern)
   await page.goto(`${STUDYMATE_TEST_URL}/module/901/practice?objective=3`);
@@ -446,17 +445,17 @@ test('Mit KI, Konto: Nachschlagen startet das Schreiben, echte Zahlen, Teilergeb
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Mit KI: Startseite zeigt «Built around your module», «Scan your own material» und «Study on the way»', async ({ page }) => {
+test('Startseite: Jack zählt nur auf, was die App kann; mit KI kommt «Scan your own material» dazu', async ({ page }) => {
   const errors = collectPageErrors(page);
   const session = await (await page.request.get(`${AI_URL}/api/session`)).json();
   // Mit KI liest der Server auch Arbeitsblätter (Schritt 10, sheets-ai.spec.js)
   expect(session.features).toEqual({ exercises: true, sheets: true });
   await page.goto(AI_URL);
-  const cards = page.getByRole('region', { name: 'What StudyMate does' });
-  await expect(cards).toBeVisible();
-  await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['Built around your module', 'Scan your own material', 'Study on the way']);
-  await expect(cards).toContainText('Exercises follow the official learning objectives, not random internet questions.');
-  await expect(cards).toContainText('Ten minutes on the train is enough for a full round of questions.');
+  const features = page.getByRole('region', { name: 'What I do' });
+  await expect(features).toBeVisible();
+  await expect(features.getByRole('heading', { level: 3 })).toHaveText([
+    'Practice rounds', 'Hints and explanations', 'Smart repetition', 'Progress and test date', 'Guest or account', 'Scan your own material',
+  ]);
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
@@ -798,7 +797,7 @@ for (const scheme of /** @type {const} */ (['light', 'dark'])) {
     };
 
     await page.goto(AI_URL);
-    await expect(page.getByRole('region', { name: 'What StudyMate does' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'What I do' })).toBeVisible();
     await check('home-cards');
 
     // Schreiben läuft: Ziel 1 fertig, Ziel 2 hängt

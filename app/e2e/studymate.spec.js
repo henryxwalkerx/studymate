@@ -7,7 +7,7 @@ import {
 } from './layout-checks.js';
 
 const PAGES = [
-  { name: 'home', path: '/', status: 200, heading: 'Learn smarter for your IT modules.' },
+  { name: 'home', path: '/', status: 200, heading: "Hi, I'm Jack" },
   { name: 'login', path: '/login', status: 200, heading: 'Sign in' },
   { name: 'login-confirm', path: '/login/confirm', status: 200, heading: 'Sign in to StudyMate' },
   { name: 'not-found', path: '/does-not-exist', status: 404, heading: 'Page not found.' },
@@ -56,7 +56,7 @@ test.describe('Modulsuche', () => {
   test('leere Eingabe: Fehlermeldung, aria-invalid, Fokus im Feld', async ({ page }, testInfo) => {
     await page.getByRole('button', { name: 'Look up' }).click();
     await expect(page.locator('#module-error')).toHaveText('Enter a module number, for example M123.');
-    const input = page.getByRole('textbox', { name: 'Module number' });
+    const input = page.getByRole('textbox', { name: 'Which module are you learning?' });
     await expect(input).toHaveAttribute('aria-invalid', 'true');
     await expect(input).toBeFocused();
     await page.screenshot({ path: screenshotPath('studymate', `${testInfo.project.name}-home-error.png`) });
@@ -64,7 +64,7 @@ test.describe('Modulsuche', () => {
 
   for (const value of ['abc', '12', 'M 1234', 'M0']) {
     test(`ungültig «${value}»: Fehlermeldung`, async ({ page }) => {
-      await page.getByRole('textbox', { name: 'Module number' }).fill(value);
+      await page.getByRole('textbox', { name: 'Which module are you learning?' }).fill(value);
       await page.keyboard.press('Enter');
       await expect(page.locator('#module-error')).toHaveText('That is not a module number. Enter one like M123.');
     });
@@ -72,7 +72,7 @@ test.describe('Modulsuche', () => {
 
   for (const [value, id] of [['m 123', '123'], ['123', '123'], [' 0117 ', '117'], ['M901', '901']]) {
     test(`gültig «${value}»: führt zur Modulseite M${id}, Fokus auf der Überschrift`, async ({ page }) => {
-      await page.getByRole('textbox', { name: 'Module number' }).fill(value);
+      await page.getByRole('textbox', { name: 'Which module are you learning?' }).fill(value);
       await page.getByRole('button', { name: 'Look up' }).click();
       await expect(page).toHaveURL(`${STUDYMATE_TEST_URL}/module/${id}`);
       const heading = page.getByRole('heading', { level: 1 });
@@ -84,7 +84,7 @@ test.describe('Modulsuche', () => {
   }
 
   test('Tippen löscht eine alte Meldung', async ({ page }) => {
-    const input = page.getByRole('textbox', { name: 'Module number' });
+    const input = page.getByRole('textbox', { name: 'Which module are you learning?' });
     await page.getByRole('button', { name: 'Look up' }).click();
     await input.fill('M1');
     await expect(page.locator('#module-error')).toBeEmpty();

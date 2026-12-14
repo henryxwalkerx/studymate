@@ -250,7 +250,7 @@ test('Bestätigungsseite: Zurück und ein neu eingefügter Link funktionieren', 
   await page.goto(link);
   await expect(page.getByText(`You're about to sign in as ${first} on this device.`)).toBeVisible();
   await page.getByRole('link', { name: 'StudyMate home' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Learn smarter for your IT modules.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Hi, I'm Jack");
   await page.goBack();
   await expect(page.getByText(`You're about to sign in as ${first} on this device.`)).toBeVisible();
 
@@ -291,7 +291,7 @@ test('Kopfzeile: Scheitert der erste Statusabruf, bleibt sie leer und füllt sic
   let failing = true;
   await page.route('**/api/session', (route) => (failing ? route.abort('internetdisconnected') : route.continue()));
   await page.goto(STUDYMATE_TEST_URL);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Learn smarter for your IT modules.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Hi, I'm Jack");
   await expect(page.locator('#account')).toBeEmpty();
   failing = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -345,7 +345,7 @@ test('Statusabruf scheitert beim Start: Der spätere Erfolg lässt Eingabe und F
   let failing = true;
   await page.route('**/api/session', (route) => (failing ? route.abort('internetdisconnected') : route.continue()));
   await page.goto(STUDYMATE_TEST_URL);
-  const input = page.getByRole('textbox', { name: 'Module number' });
+  const input = page.getByRole('textbox', { name: 'Which module are you learning?' });
   await input.fill('M90');
   await input.focus();
   failing = false;

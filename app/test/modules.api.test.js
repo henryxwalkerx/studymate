@@ -88,6 +88,18 @@ test('Nachschlagen: vorbereitet, ohne Beschreibung, ausserhalb des Pilots, unbek
   }
 });
 
+test('Modulliste: nur Module, die sich öffnen lassen, mit Nummer und Titel', async () => {
+  const res = await request(server.port, 'GET', '/api/modules');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  const numbers = res.json.modules.map((/** @type {{ number: string }} */ m) => m.number);
+  assert.ok(numbers.includes('901'));
+  assert.ok(!numbers.includes('902') && !numbers.includes('903'), numbers.join());
+  assert.deepEqual(res.json.modules.find((/** @type {{ number: string }} */ m) => m.number === '901'),
+    { number: '901', title: 'Testmodul Serverdienste einrichten' });
+  assert.equal((await request(server.port, 'POST', '/api/modules', { headers: jsonHeaders(), body: '{}' })).status, 405);
+});
+
 test('«My modules»: nur mit Session, nur vorbereitete Module', async () => {
   const anonymous = await request(server.port, 'POST', '/api/my-modules/901', { headers: jsonHeaders(), body: '{}' });
   assert.equal(anonymous.status, 401);
@@ -251,6 +263,7 @@ test('Ohne Modulkatalog: eigener Zustand statt «unknown», Warnung beim Start',
       assert.equal(res.status, 200);
       assert.equal(res.json.state, 'no_catalog');
       assert.equal(res.json.officialUrl, null);
+      assert.deepEqual((await request(bare.port, 'GET', '/api/modules')).json, { modules: [] });
     } finally {
       await bare.stop();
     }
