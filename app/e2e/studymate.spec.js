@@ -10,6 +10,8 @@ const PAGES = [
   { name: 'home', path: '/', status: 200, heading: "Hi, I'm Jack" },
   { name: 'login', path: '/login', status: 200, heading: 'Sign in' },
   { name: 'login-confirm', path: '/login/confirm', status: 200, heading: 'Sign in to StudyMate' },
+  { name: 'login-forgot', path: '/login/forgot', status: 200, heading: 'Forgot your password?' },
+  { name: 'login-reset', path: '/login/reset', status: 200, heading: 'Choose a new password' },
   { name: 'not-found', path: '/does-not-exist', status: 404, heading: 'Page not found.' },
   // Modulseiten ohne Session; die Variante mit Datumsfeld prüft module.spec.js
   { name: 'module', path: '/module/901', status: 200, heading: 'M901 - Testmodul Serverdienste einrichten' },

@@ -6,6 +6,8 @@ import { html, renderHtml } from './html.js';
 import { clearNotice } from './notice.js';
 import * as home from './views/home.js';
 import * as loginConfirm from './views/login-confirm.js';
+import * as loginForgot from './views/login-forgot.js';
+import * as loginReset from './views/login-reset.js';
 import * as login from './views/login.js';
 import * as module from './views/module.js';
 import * as practice from './views/practice.js';
@@ -24,7 +26,7 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home, login, loginConfirm, module, practice, privacy, progress, sheets };
+const VIEWS = { home, login, loginConfirm, loginForgot, loginReset, module, practice, privacy, progress, sheets };
 
 /** @type {(() => void) | void} */
 let cleanup;

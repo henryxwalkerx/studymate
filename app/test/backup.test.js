@@ -183,7 +183,7 @@ async function startOn(dbFile) {
   });
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
-  const app = await startServer(config, { ai: null, mailer: { delivery: 'terminal', sendSignInLink: async (message) => void sent.push(message) } });
+  const app = await startServer(config, { ai: null, mailer: { delivery: 'terminal', sendSignInLink: async (message) => void sent.push(message), sendPasswordResetLink: async () => {} } });
   const address = app.server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
   return {

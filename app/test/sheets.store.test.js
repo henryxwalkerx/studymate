@@ -376,7 +376,7 @@ test('Start: startServer räumt Reste in der Ablage weg, bevor jemand hochlädt'
       STUDYMATE_CATALOG: path.join(import.meta.dirname, 'fixtures', 'catalog.json'),
     });
     assert.equal(config.uploadsDir, uploads);
-    const app = await startServer(config, { mailer: { delivery: 'terminal', sendSignInLink: async () => {} } });
+    const app = await startServer(config, { mailer: { delivery: 'terminal', sendSignInLink: async () => {}, sendPasswordResetLink: async () => {} } });
     await new Promise((resolve) => app.server.close(resolve));
     assert.equal(fs.existsSync(path.join(uploads, 'abgebrochen')), false);
     assert.ok(fs.existsSync(path.join(uploads, 'kein gültiger name', 'datei')));

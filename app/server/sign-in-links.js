@@ -40,3 +40,24 @@ export function emailForSignInLink(db, token, now = new Date()) {
 export function deleteSignInLink(db, token) {
   db.prepare('DELETE FROM "verification" WHERE "identifier" = ?').run(signInLinkIdentifier(token));
 }
+
+/**
+ * Löscht einen Link zum Zurücksetzen des Passworts, der nicht verschickt wird. Better Auth
+ * speichert ihn mit verification.storeIdentifier «hashed» (auth.js): als SHA-256 (base64url) des
+ * ganzen Identifiers «reset-password:<Token>».
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} identifier «reset-password:<Token>»
+ */
+export function deleteResetToken(db, identifier) {
+  db.prepare('DELETE FROM "verification" WHERE "identifier" = ?').run(createHash('sha256').update(identifier).digest('base64url'));
+}
+
+/**
+ * Löscht alle noch offenen Links zum Zurücksetzen eines Kontos (nach einem erfolgreichen
+ * Zurücksetzen). Better Auth speichert bei diesen Links die Nutzer-ID als value.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} userId
+ */
+export function deleteResetTokensOf(db, userId) {
+  db.prepare('DELETE FROM "verification" WHERE "value" = ?').run(userId);
+}

@@ -173,7 +173,7 @@ test('Server ohne KI-Ersatz: Key, Zustimmung und Budget aus der Umgebung richten
     STUDYMATE_AI_DAILY_BUDGET_USD: '2.5',
   });
   // Ohne startJobs und ohne POST läuft nie ein Job: keine Anfrage an die API
-  const app = await startServer(config, { startJobs: false, mailer: { delivery: 'terminal', sendSignInLink: async () => {} } });
+  const app = await startServer(config, { startJobs: false, mailer: { delivery: 'terminal', sendSignInLink: async () => {}, sendPasswordResetLink: async () => {} } });
   try {
     assert.equal(typeof app.aiSettings.ai?.generate, 'function');
     assert.deepEqual([app.aiSettings.off, app.aiSettings.mbkConsent, app.aiSettings.dailyBudgetUsd], [false, true, 2.5]);

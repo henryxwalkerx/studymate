@@ -65,6 +65,21 @@
   display: none;
 }
 
+/* «Forgot your password?» rechtsbündig unter dem Passwortfeld */
+.login-forgot {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 0.9rem;
+}
+
+.login-forgot[hidden] {
+  display: none;
+}
+
+.login-forgot + .login-submit {
+  margin-top: 4px;
+}
+
 .login-switch {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,7 @@
 // Anmeldeseite: E-Mail und Passwort, jede Adresse (Entscheid 13.12.2026; vorher Magic Link nur für
-// Schuladressen). Zwei Modi im selben Formular: «Sign in» und «Create account». Es gibt keinen
-// Mailversand, also auch keine Bestätigungsmail und kein Zurücksetzen per Mail; die Seite
-// verspricht beides nicht. Wer schon mit Konto angemeldet ist, sieht das statt des Formulars;
+// Schuladressen). Zwei Modi im selben Formular: «Sign in» und «Create account». Keine
+// Bestätigungsmail; «Forgot your password?» (nur beim Anmelden) führt auf /login/forgot.
+// Wer schon mit Konto angemeldet ist, sieht das statt des Formulars;
 // Gäste erfahren, dass ihre Daten beim Anmelden mitkommen. Solange der Status lädt, wartet das
 // Absenden darauf. Nach dem Anmelden lädt die App neu, damit überall der neue Stand gilt.
 import { EMAIL_ERRORS, PASSWORD_MIN, checkEmail, passwordProblem } from '../../../shared/email.js';
@@ -91,6 +91,7 @@ export function show(root) {
             enterkeyhint="go" required>
           <p class="field-hint" id="password-hint" hidden>At least ${String(PASSWORD_MIN)} characters.</p>
           <p class="field-error" id="password-error" role="alert"></p>
+          <p class="login-forgot"><a class="text-link" href="/login/forgot">Forgot your password?</a></p>
           <button class="btn btn-primary btn-lg login-submit" type="submit">Sign in</button>
           <div class="login-status" role="status"></div>
         </form>
@@ -114,6 +115,7 @@ export function show(root) {
   const input = /** @type {HTMLInputElement} */ (root.querySelector('#email'));
   const password = /** @type {HTMLInputElement} */ (root.querySelector('#password'));
   const passwordHint = /** @type {HTMLElement} */ (root.querySelector('#password-hint'));
+  const forgot = /** @type {HTMLElement} */ (root.querySelector('.login-forgot'));
   const error = /** @type {HTMLElement} */ (root.querySelector('#email-error'));
   const passwordError = /** @type {HTMLElement} */ (root.querySelector('#password-error'));
   const status = /** @type {HTMLElement} */ (root.querySelector('.login-status'));
@@ -185,6 +187,7 @@ export function show(root) {
     switchLink.textContent = texts.switchLink;
     password.autocomplete = /** @type {AutoFill} */ (texts.autocomplete);
     passwordHint.hidden = mode !== 'signUp';
+    forgot.hidden = mode !== 'signIn';
     document.title = `${texts.heading} – StudyMate`;
     clearMessages();
   };

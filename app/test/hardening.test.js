@@ -171,7 +171,7 @@ test('cleanupJobs läuft beim Start von StudyMate mit', async () => {
   /** @type {Awaited<ReturnType<typeof startServer>> | undefined} */
   let app;
   try {
-    app = await startServer(config, { ai: null, mailer: { delivery: 'terminal', sendSignInLink: async () => {} } });
+    app = await startServer(config, { ai: null, mailer: { delivery: 'terminal', sendSignInLink: async () => {}, sendPasswordResetLink: async () => {} } });
   } finally {
     console.warn = originalWarn;
   }
@@ -237,7 +237,7 @@ test('Better Auth: ungenutzte Endpunkte sind abgeschaltet (404) und ändern nich
     ['POST', '/get-access-token', { providerId: 'google' }], ['POST', '/refresh-token', { providerId: 'google' }],
     // sign-in/email und sign-up/email sind seit 13.12.2026 offen (Anmelden mit Passwort, auth.test.js)
     ['POST', '/sign-in/social', { provider: 'google' }], ['GET', '/callback/google?code=x&state=y', null],
-    ['POST', '/request-password-reset', { email: 'alex.angriff@stu.gbchur.ch' }], ['POST', '/reset-password', { newPassword: 'bbbbbbbbbb', token: 'x' }],
+    // request-password-reset und reset-password (POST) sind seit 17.12.2026 offen (Passwort vergessen, auth.test.js)
     ['GET', '/reset-password/x?callbackURL=/', null], ['GET', '/verify-email?token=x', null], ['POST', '/send-verification-email', { email: 'alex.angriff@stu.gbchur.ch' }],
     ['GET', '/ok', null],
     // Ganze Gruppen: auch weitere Pfade darunter

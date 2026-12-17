@@ -1,6 +1,9 @@
 // Anmeldung mit Better Auth 1.7.14 (Verhalten in der Abklärung zu Schritt 3 geprüft):
 // - E-Mail und Passwort (seit 13.12.2026 der Weg auf der Anmeldeseite): jede Adresse, keine
-//   Bestätigungsmail, weil die App ohne Mailversand läuft. Antworten ohne Session-Token.
+//   Bestätigungsmail. Antworten ohne Session-Token.
+// - Passwort vergessen (seit 17.12.2026): Link zum Zurücksetzen über den Mailer, Token im
+//   Fragment (#token=…) und nur gehasht gespeichert, 30 Minuten gültig, einmalig. Die Antwort
+//   verrät nie, ob es ein Konto gibt. Nach dem Zurücksetzen sind alle Sessions des Kontos beendet.
 // - Magic Link nur für Schuladressen. Der Link führt auf eine eigene Bestätigungsseite; erst
 //   der Klick auf «Sign in» löst das Token ein (Link-Scanner von Microsoft 365 öffnen Links vorab).
 // - Gastmodus über das Plugin anonymous; beim Login im selben Browser gehen die Gast-Daten mit.
@@ -18,15 +21,20 @@ import { magicLink } from 'better-auth/plugins/magic-link';
 import { PASSWORD_MAX, PASSWORD_MIN, checkEmail } from '../shared/email.js';
 import { checkSchoolEmail } from '../shared/school-email.js';
 import { safeLogText } from './log-safe.js';
-import { deleteSignInLink } from './sign-in-links.js';
+import { deleteResetToken, deleteResetTokensOf, deleteSignInLink } from './sign-in-links.js';
 
 /** Better Auth liest die Client-IP nur aus Headern; der Server setzt diesen aus der Verbindung. */
 export const CLIENT_IP_HEADER = 'x-studymate-client-ip';
 export const LINK_VALID_SECONDS = 600;
+/** So lange gilt ein Link zum Zurücksetzen des Passworts (Mails kommen manchmal verzögert) */
+export const RESET_VALID_SECONDS = 1800;
+/** Präfix, unter dem Better Auth die Tokens zum Zurücksetzen in «verification» ablegt */
+const RESET_PREFIX = 'reset-password:';
 const CLASS_LIMIT = { window: 60, max: 60 };
 const LINKS_PER_ADDRESS = { max: 3, windowMs: 15 * 60_000 };
-/** Anmelden und Registrieren mit Passwort */
+/** Anmelden und Registrieren mit Passwort, Link zum Zurücksetzen anfordern (gleiche Adressregel) */
 const PASSWORD_PATHS = new Set(['/sign-in/email', '/sign-up/email']);
+const EMAIL_CHECKED_PATHS = new Set([...PASSWORD_PATHS, '/request-password-reset']);
 
 /**
  * @typedef {object} AuthOptions
@@ -48,23 +56,59 @@ const PASSWORD_PATHS = new Set(['/sign-in/email', '/sign-up/email']);
 export async function createAuth({ db, origin, trustedOrigins, secret, mailer, onGuestLinked, classLimit = CLASS_LIMIT.max }) {
   if (!Number.isSafeInteger(classLimit) || classLimit < 1) throw new Error('classLimit: ganze Zahl ab 1');
   const classRule = { window: CLASS_LIMIT.window, max: classLimit };
-  /** @type {Map<string, number[]>} Zeitpunkte der letzten Links pro Adresse (im Speicher) */
+  /** @type {Map<string, number[]>} Zeitpunkte der letzten Anmeldelinks pro Adresse (im Speicher) */
   const linksPerAddress = new Map();
+  /** @type {Map<string, number[]>} dasselbe für Links zum Zurücksetzen des Passworts */
+  const resetsPerAddress = new Map();
   let lastPrune = 0;
 
   /**
    * Links an diese Adresse im laufenden Fenster. Räumt höchstens einmal pro Minute alte Adressen
-   * weg, damit die Liste nicht wächst.
+   * weg, damit die Listen nicht wachsen.
    * @param {string} address
+   * @param {Map<string, number[]>} [counts]
    */
-  const recentLinks = (address) => {
+  const recentLinks = (address, counts = linksPerAddress) => {
     const now = Date.now();
     const fresh = (/** @type {number} */ at) => now - at < LINKS_PER_ADDRESS.windowMs;
     if (now - lastPrune > 60_000) {
       lastPrune = now;
-      for (const [key, times] of linksPerAddress) if (!times.some(fresh)) linksPerAddress.delete(key);
+      for (const map of [linksPerAddress, resetsPerAddress]) {
+        for (const [key, times] of map) if (!times.some(fresh)) map.delete(key);
+      }
     }
-    return (linksPerAddress.get(address) ?? []).filter(fresh);
+    return (counts.get(address) ?? []).filter(fresh);
+  };
+
+  /**
+   * Link zum Zurücksetzen verschicken. Wirft nie: Ein Fehler gäbe nur bei bestehenden Konten eine
+   * andere Antwort und verriete so, welche Adressen ein Konto haben. Was nicht verschickt wird,
+   * wird gelöscht.
+   * @param {{ user: { email: string, isAnonymous?: boolean | null }, token: string }} data
+   */
+  const sendResetLink = async ({ user, token }) => {
+    const address = user.email.trim().toLowerCase();
+    const discard = () => deleteResetToken(db, `${RESET_PREFIX}${token}`);
+    // Gäste haben kein Passwort und keine echte Adresse
+    if (user.isAnonymous) return discard();
+    const recent = recentLinks(address, resetsPerAddress);
+    if (recent.length >= LINKS_PER_ADDRESS.max) {
+      console.error('[auth] Zu viele Links zum Zurücksetzen für eine Adresse; nicht verschickt.');
+      return discard();
+    }
+    const sentAt = Date.now();
+    recent.push(sentAt);
+    resetsPerAddress.set(address, recent);
+    // Token im Fragment (#): Es geht nie an den Server, ein Scanner verbraucht nichts
+    const url = `${origin}/login/reset#token=${encodeURIComponent(token)}`;
+    try {
+      await mailer.sendPasswordResetLink({ email: address, url });
+    } catch (error) {
+      const index = recent.indexOf(sentAt);
+      if (index >= 0) recent.splice(index, 1);
+      discard();
+      console.error('[auth] Link zum Zurücksetzen nicht verschickt:', safeLogText(error));
+    }
   };
   const tooManyLinks = () => new APIError('TOO_MANY_REQUESTS', {
     message: 'Too many sign-in links for this address.', code: 'ADDRESS_RATE_LIMITED',
@@ -83,13 +127,14 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
     // Diese Antworten enthalten das Session-Token; StudyMate fragt den Status über /api/session
     // Was StudyMate nicht benutzt, ist abgeschaltet (z. B. update-user: Gäste könnten sonst Namen
     // und Bild setzen). Benutzt werden: sign-in/magic-link, magic-link/verify, sign-in/anonymous,
-    // delete-anonymous-user, sign-in/email, sign-up/email, sign-out und /error (Rückfall von Better Auth)
+    // delete-anonymous-user, sign-in/email, sign-up/email, request-password-reset, reset-password
+    // (nur POST; die Weiterleitung GET /reset-password/:token braucht StudyMate nicht), sign-out
+    // und /error (Rückfall von Better Auth)
     disabledPaths: [
       '/get-session', '/list-sessions', '/update-user', '/update-session', '/change-email', '/change-password',
       '/set-password', '/delete-user', '/delete-user/callback', '/list-accounts', '/account-info', '/revoke-session',
       '/revoke-sessions', '/revoke-other-sessions', '/link-social', '/unlink-account', '/get-access-token', '/refresh-token',
-      '/sign-in/social', '/callback/:id', '/request-password-reset', '/reset-password',
-      '/reset-password/:token', '/verify-email', '/send-verification-email', '/ok',
+      '/sign-in/social', '/callback/:id', '/reset-password/:token', '/verify-email', '/send-verification-email', '/ok',
     ],
     logger: {
       level: /** @type {const} */ ('warn'),
@@ -98,14 +143,25 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
         console.error(`[auth] ${level}: ${safeLogText(message)}`, ...args.map(safeLogText));
       },
     },
-    // Ohne Mailversand: kein Bestätigen der Adresse und kein Zurücksetzen per Mail (Pfade gesperrt)
+    // Kein Bestätigen der Adresse; Zurücksetzen per Link über den Mailer
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN,
       maxPasswordLength: PASSWORD_MAX,
       autoSignIn: true,
       requireEmailVerification: false,
+      sendResetPassword: sendResetLink,
+      resetPasswordTokenExpiresIn: RESET_VALID_SECONDS,
+      // Wer das Passwort zurücksetzt, meldet damit auch alle anderen Geräte ab
+      revokeSessionsOnPasswordReset: true,
+      // Better Auth löscht nur den benutzten Link: Weitere angeforderte Links des Kontos verfallen
+      // hier (value ist die Nutzer-ID; Anmeldelinks speichern JSON und bleiben)
+      onPasswordReset: async (/** @type {{ user: { id: string } }} */ { user }) => {
+        deleteResetTokensOf(db, user.id);
+      },
     },
+    // Tokens zum Zurücksetzen nur gehasht speichern (die Anmeldelinks hasht das Plugin selbst)
+    verification: { storeIdentifier: { default: /** @type {const} */ ('plain'), overrides: { [RESET_PREFIX]: /** @type {const} */ ('hashed') } } },
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
     rateLimit: {
       // Standard wäre nur im Betrieb (NODE_ENV=production) aktiv
@@ -116,6 +172,8 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
         '/sign-in/anonymous': classRule,
         '/sign-in/email': classRule,
         '/sign-up/email': classRule,
+        '/request-password-reset': classRule,
+        '/reset-password': classRule,
       },
     },
     user: {
@@ -150,7 +208,7 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
           }
           return;
         }
-        if (PASSWORD_PATHS.has(ctx.path)) {
+        if (EMAIL_CHECKED_PATHS.has(ctx.path)) {
           // Dieselbe Regel wie im Browser; Better Auth speichert die Adresse dann klein geschrieben
           const check = typeof ctx.body?.email === 'string' ? checkEmail(ctx.body.email) : null;
           if (!check?.ok) throw new APIError('BAD_REQUEST', { message: 'Invalid email address.', code: 'INVALID_EMAIL' });

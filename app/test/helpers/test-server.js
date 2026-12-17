@@ -21,7 +21,7 @@ export const FAILING_MAIL_PREFIX = 'mailer.fails.';
  *   mit aufgezeichneten Antworten (ohne Angabe: keine KI, nie ein echter Aufruf); aiSettings: Schalter
  *   und Budget; startJobs false: Jobs laufen nur über kick() und drain()
  * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
- *   app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
+ *   resets: Array<{ email: string, url: string }>, app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
  */
 export async function startTestServer({
   catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random, ai, aiSettings, startJobs,
@@ -35,6 +35,8 @@ export async function startTestServer({
   });
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
+  /** @type {Array<{ email: string, url: string }>} Links zum Zurücksetzen des Passworts */
+  const resets = [];
   const app = await startServer(config, {
     random,
     // Ohne Angabe ausdrücklich keine KI: Tests rufen die Claude API nie wirklich auf
@@ -47,6 +49,10 @@ export async function startTestServer({
         if (message.email.startsWith(FAILING_MAIL_PREFIX)) throw new Error('Testmailer: Versand gescheitert');
         sent.push(message);
       },
+      sendPasswordResetLink: async (message) => {
+        if (message.email.startsWith(FAILING_MAIL_PREFIX)) throw new Error('Testmailer: Versand gescheitert');
+        resets.push(message);
+      },
     },
   });
   // Synthetisches Modul 901 als «vorbereitet» anlegen (902 bleibt ohne Beschreibung)
@@ -58,6 +64,7 @@ export async function startTestServer({
     origin: app.origin,
     dir,
     sent,
+    resets,
     app,
     stop: () => new Promise((resolve) => {
       app.server.closeAllConnections();

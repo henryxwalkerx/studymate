@@ -260,7 +260,8 @@ export function refuseAuthRequest(req, url, origin) {
   const site = req.headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin') return { status: 403, code: 'CROSS_SITE_REQUEST' };
   // Pfade mit Parametern deckt disabledPaths von Better Auth nicht ab: hier abweisen (ungenutzt)
-  if (/^\/api\/auth\/(callback|reset-password|delete-user|verify-email)(\/|$)/.test(url.pathname)) return { status: 404, code: 'NOT_FOUND' };
+  // (/reset-password selbst ist offen, nur die Weiterleitung /reset-password/:token nicht)
+  if (/^\/api\/auth\/((callback|delete-user|verify-email)(\/|$)|reset-password\/)/.test(url.pathname)) return { status: 404, code: 'NOT_FOUND' };
   if (req.headers['transfer-encoding'] !== undefined) return { status: 411, code: 'LENGTH_REQUIRED' };
   if (Number(req.headers['content-length'] ?? 0) > AUTH_BODY_LIMIT) return { status: 413, code: 'BODY_TOO_LARGE' };
   // Schreiben nur mit eigener Origin (verhindert auch, dass eine fremde Seite einen Gast aufzwingt)
