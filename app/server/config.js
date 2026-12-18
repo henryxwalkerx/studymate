@@ -19,6 +19,8 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {string} secretFile Ablage des Entwicklungs-Secrets
  * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
  * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
+ * @property {string | null} publicUrl öffentliche Adresse hinter einem Proxy, z. B. https://studymate.example; null = nur lokal
+ * @property {string | null} proxyIpHeader Header, in dem der eigene Proxy die Adresse des Clients meldet
  * @property {import('./mailer.js').SmtpSettings | null} smtp Mailanbieter (STUDYMATE_SMTP_*); null = keine Mails
  * @property {string} catalogFile lokaler Modulkatalog (bleibt bis zur Zustimmung in ../local/)
  * @property {string | undefined} aiApiKey Claude API (ANTHROPIC_API_KEY); ohne Key keine KI
@@ -34,6 +36,34 @@ function readBudget(value) {
   const budget = Number(value);
   if (!Number.isFinite(budget) || budget < 0) throw new Error(`STUDYMATE_AI_DAILY_BUDGET_USD ist kein gültiger Betrag: ${value}`);
   return budget;
+}
+
+/** Header für die Client-IP: Cloudflare (Tunnel), nginx, Caddy */
+const PROXY_IP_HEADERS = ['cf-connecting-ip', 'x-real-ip', 'x-forwarded-for'];
+
+/**
+ * Öffentliche Adresse: StudyMate lauscht weiter nur lokal, davor steht ein Proxy mit HTTPS.
+ * Ohne den Header für die Client-IP teilten sich alle Besucher ein Anmelde-Limit, darum ist er Pflicht.
+ * @param {Record<string, string | undefined>} env
+ * @param {'development' | 'production'} mode
+ * @returns {{ publicUrl: string | null, proxyIpHeader: string | null }}
+ */
+function readPublicAddress(env, mode) {
+  const value = env.STUDYMATE_PUBLIC_URL?.trim();
+  const header = env.STUDYMATE_PROXY_IP_HEADER?.trim().toLowerCase();
+  if (!value) {
+    if (header) throw new Error('STUDYMATE_PROXY_IP_HEADER gilt nur zusammen mit STUDYMATE_PUBLIC_URL.');
+    return { publicUrl: null, proxyIpHeader: null };
+  }
+  const url = URL.parse(value);
+  if (!url || url.protocol !== 'https:' || url.href !== `${url.origin}/`) {
+    throw new Error('STUDYMATE_PUBLIC_URL ist eine https-Adresse ohne Pfad, z. B. https://studymate.example.');
+  }
+  if (mode !== 'production') throw new Error('STUDYMATE_PUBLIC_URL braucht STUDYMATE_MODE=production.');
+  if (!header || !PROXY_IP_HEADERS.includes(header)) {
+    throw new Error(`STUDYMATE_PUBLIC_URL braucht STUDYMATE_PROXY_IP_HEADER (${PROXY_IP_HEADERS.join(', ')}).`);
+  }
+  return { publicUrl: url.origin, proxyIpHeader: header };
 }
 
 /**
@@ -93,6 +123,7 @@ export function readConfig(env) {
     secretFile: path.join(APP_DIR, 'var', 'auth-secret'),
     authSecret: env.BETTER_AUTH_SECRET,
     devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,
+    ...readPublicAddress(env, mode),
     smtp: readSmtp(env),
     catalogFile: path.resolve(env.STUDYMATE_CATALOG ?? path.join(LERNFLUSS_DIR, 'local', 'mbk', 'katalog-inf-2021.json')),
     aiApiKey: env.ANTHROPIC_API_KEY || undefined,

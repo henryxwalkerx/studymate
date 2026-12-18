@@ -359,6 +359,7 @@ function watchExercises({ root, data, label, signal, reload, practicePath, isAcc
       const result = /** @type {{ exercises?: Exercises, error?: string }} */ (await res.json().catch(() => ({})));
       if (signal.aborted) return;
       if (res.status === 429) {
+        if (result.error === 'too_many_requests') return problem('There are too many requests right now. Wait a minute, then try again.', { retry: true });
         problem(result.error === 'target_limit'
           ? `Exercise writing for ${label} was already tried several times in the last 24 hours. Try again later.`
           : "You've started exercise writing 5 times in the last 24 hours. Try again later.");

@@ -7,6 +7,7 @@
 // Start: node server.js   (Port über STUDYMATE_PORT, Standard 4100)
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { matchRoute } from './shared/routes.js';
@@ -15,6 +16,7 @@ import { CLIENT_IP_HEADER, createAuth } from './server/auth.js';
 import { readConfig } from './server/config.js';
 import { migrate, openDatabase, scrubDeleted } from './server/db.js';
 import { cleanupExpiredLinks, cleanupGuests, cleanupJobs, moveGuestData } from './server/guests.js';
+import { createApiLimits } from './server/limits.js';
 import { safeLogText } from './server/log-safe.js';
 import { createDevMailer, createSmtpMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
@@ -35,9 +37,27 @@ const GUEST_CLEANUP_INTERVAL_MS = 6 * 60 * 60_000;
 // Host-Header nur von der eigenen Maschine (Schutz gegen DNS-Rebinding, wie in Lernfluss)
 const LOCAL_HOST_HEADER = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
-// Vor StudyMate steht kein Proxy: Solche Header kämen vom Client selbst und würden Better Auth
-// falsche Adressen oder Protokolle vorgeben. Mit «Betrieb im Netz» neu entscheiden.
-const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip'];
+// Solche Header könnten vom Client selbst kommen und Better Auth falsche Adressen oder Protokolle
+// vorgeben: immer entfernen. Nur den einen eingestellten Header des eigenen Proxys liest clientIp().
+const PROXY_HEADERS = [
+  'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip',
+  'cf-connecting-ip', 'cf-connecting-ipv6', 'true-client-ip',
+];
+/** Nur mit öffentlicher Adresse: Browser rufen sie ein halbes Jahr lang nur noch über HTTPS auf */
+const HSTS = 'max-age=15552000';
+
+/**
+ * Adresse des Clients: aus dem Header des eigenen Proxys, sonst aus der Verbindung.
+ * @param {http.IncomingMessage} req
+ * @param {string | null} proxyIpHeader
+ */
+export function clientIp(req, proxyIpHeader) {
+  const socketIp = req.socket.remoteAddress ?? '';
+  if (!proxyIpHeader) return socketIp;
+  // X-Forwarded-For ist eine Liste: Nur den letzten Eintrag hat der eigene Proxy selbst angehängt
+  const last = String(req.headers[proxyIpHeader] ?? '').split(',').at(-1)?.trim() ?? '';
+  return net.isIP(last) ? last : socketIp;
+}
 
 /** Danach Gelöschtes überschreiben: Gast verlassen oder Gast beim Anmelden übernommen */
 const SCRUB_AFTER = new Set([
@@ -160,8 +180,10 @@ function sendFile(req, res, file) {
  * @property {(req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>} authHandler
  * @property {import('./server/mailer.js').Mailer} mailer
  * @property {string[]} trustedOrigins
- * @property {string} canonicalHost z. B. 127.0.0.1:4100
- * @property {string} origin z. B. http://127.0.0.1:4100
+ * @property {string} canonicalHost z. B. 127.0.0.1:4100 oder studymate.example
+ * @property {string} origin z. B. http://127.0.0.1:4100 oder https://studymate.example
+ * @property {string | null} proxyIpHeader Header des eigenen Proxys mit der Client-IP; null = kein Proxy
+ * @property {ReturnType<typeof createApiLimits> | null} limits Limits für /api/* im Netz; null = nur lokal, keine
  * @property {import('node:sqlite').DatabaseSync} db
  * @property {import('./server/modules/catalog.js').Catalog} catalog
  * @property {string} uploadsDir Ablage der Arbeitsblätter
@@ -177,9 +199,10 @@ function sendFile(req, res, file) {
 export function createRequestHandler(app) {
   return async (req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+    if (app.origin.startsWith('https:')) res.setHeader('Strict-Transport-Security', HSTS);
     try {
       const host = (req.headers.host ?? '').toLowerCase();
-      if (!LOCAL_HOST_HEADER.test(host)) return sendText(res, 403, 'Forbidden');
+      if (host !== app.canonicalHost && !LOCAL_HOST_HEADER.test(host)) return sendText(res, 403, 'Forbidden');
       // Nur Pfade als Anfrageziel (keine absoluten URLs wie «GET http://…/api/auth/…»)
       if (!(req.url ?? '/').startsWith('/')) return sendText(res, 400, 'Bad Request');
       // Nur eine Adresse: Cookies gelten pro Host. localhost und [::1] leiten auf die kanonische
@@ -192,9 +215,10 @@ export function createRequestHandler(app) {
       }
 
       // Better Auth liest die IP nur aus Headern: Wert des Clients verwerfen, eigenen aus der Verbindung setzen
+      const ip = clientIp(req, app.proxyIpHeader);
       delete req.headers[CLIENT_IP_HEADER];
       for (const name of PROXY_HEADERS) delete req.headers[name];
-      req.headers[CLIENT_IP_HEADER] = req.socket.remoteAddress ?? '';
+      req.headers[CLIENT_IP_HEADER] = ip;
 
       /** @type {URL} */
       let url;
@@ -202,6 +226,11 @@ export function createRequestHandler(app) {
         url = new URL(req.url ?? '/', 'http://localhost');
       } catch {
         return sendText(res, 400, 'Bad Request');
+      }
+      if (url.pathname.startsWith('/api/') && app.limits
+        && !app.limits.allow({ ip, cookie: req.headers.cookie, pathname: url.pathname, method: req.method })) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '10', Connection: 'close' });
+        return void res.end(JSON.stringify({ error: 'too_many_requests', code: 'TOO_MANY_REQUESTS' }));
       }
       if (url.pathname.startsWith('/api/auth/')) {
         res.setHeader('Cache-Control', 'no-store');
@@ -321,7 +350,9 @@ export async function startServer(config, overrides = {}) {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.port;
   const host = config.host === '::1' ? '[::1]' : '127.0.0.1';
-  const origin = `http://${host}:${port}`;
+  // Mit öffentlicher Adresse zeigen Links, Cookies und Origin-Prüfung auf sie; gelauscht wird weiter nur lokal
+  const origin = config.publicUrl ?? `http://${host}:${port}`;
+  const canonicalHost = config.publicUrl ? new URL(config.publicUrl).host : `${host}:${port}`;
   const trustedOrigins = [origin];
 
   const { auth, handler: authHandler } = await createAuth({
@@ -353,7 +384,8 @@ export async function startServer(config, overrides = {}) {
   });
   if (overrides.startJobs !== false) jobs.start();
   handler = createRequestHandler({
-    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost: `${host}:${port}`, db, catalog,
+    auth, authHandler, mailer, trustedOrigins, origin, canonicalHost, proxyIpHeader: config.proxyIpHeader,
+    limits: config.publicUrl ? createApiLimits() : null, db, catalog,
     uploadsDir: config.uploadsDir, aiSettings, jobs, random: overrides.random,
   });
 

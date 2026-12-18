@@ -9,6 +9,7 @@
 // - Gastmodus über das Plugin anonymous; beim Login im selben Browser gehen die Gast-Daten mit.
 // - Rate-Limit pro IP so hoch, dass eine Klasse hinter einer Schul-IP durchkommt; dazu
 //   höchstens 3 Links pro Adresse in 15 Minuten (gezählt wird nur, was wirklich verschickt wird).
+// - Passwort-Versuche: höchstens 10 falsche pro Adresse und IP in 15 Minuten (limits.js).
 // - Wer mit Konto angemeldet ist, wird nie still zum Gast.
 // Weitere Riegel (nur eigene Seiten, Body-Grenze, Einlösen nur per fetch) stehen in server.js.
 // - Datensparsam: Sessions speichern weder IP noch Browserkennung; Telemetrie ist aus.
@@ -20,6 +21,7 @@ import { anonymous } from 'better-auth/plugins/anonymous';
 import { magicLink } from 'better-auth/plugins/magic-link';
 import { PASSWORD_MAX, PASSWORD_MIN, checkEmail } from '../shared/email.js';
 import { checkSchoolEmail } from '../shared/school-email.js';
+import { createPasswordLimit } from './limits.js';
 import { safeLogText } from './log-safe.js';
 import { deleteResetToken, deleteResetTokensOf, deleteSignInLink } from './sign-in-links.js';
 
@@ -61,6 +63,7 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
   /** @type {Map<string, number[]>} dasselbe für Links zum Zurücksetzen des Passworts */
   const resetsPerAddress = new Map();
   let lastPrune = 0;
+  const passwordLimit = createPasswordLimit();
 
   /**
    * Links an diese Adresse im laufenden Fenster. Räumt höchstens einmal pro Minute alte Adressen
@@ -163,8 +166,9 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
       revokeSessionsOnPasswordReset: true,
       // Better Auth löscht nur den benutzten Link: Weitere angeforderte Links des Kontos verfallen
       // hier (value ist die Nutzer-ID; Anmeldelinks speichern JSON und bleiben)
-      onPasswordReset: async (/** @type {{ user: { id: string } }} */ { user }) => {
+      onPasswordReset: async (/** @type {{ user: { id: string, email: string } }} */ { user }) => {
         deleteResetTokensOf(db, user.id);
+        passwordLimit.reset(user.email);
       },
     },
     // Tokens zum Zurücksetzen nur gehasht speichern (die Anmeldelinks hasht das Plugin selbst)
@@ -220,6 +224,10 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
           const check = typeof ctx.body?.email === 'string' ? checkEmail(ctx.body.email) : null;
           if (!check?.ok) throw new APIError('BAD_REQUEST', { message: 'Invalid email address.', code: 'INVALID_EMAIL' });
           if (ctx.body.email !== check.email) throw new APIError('BAD_REQUEST', { message: 'Invalid email address.', code: 'INVALID_EMAIL' });
+          // Gilt auch für Adressen ohne Konto: Die Antwort verrät nicht, welche es gibt
+          if (ctx.path === '/sign-in/email' && !passwordLimit.begin(check.email, ctx.headers?.get(CLIENT_IP_HEADER) ?? '')) {
+            throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many attempts for this address.', code: 'PASSWORD_RATE_LIMITED' });
+          }
           return;
         }
         if (ctx.path !== '/sign-in/magic-link') return;
@@ -237,6 +245,7 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== '/sign-in/anonymous' && !PASSWORD_PATHS.has(ctx.path)) return undefined;
         if (isAPIError(ctx.context.returned)) return undefined;
+        if (ctx.path === '/sign-in/email') passwordLimit.succeeded(String(ctx.body?.email), ctx.headers?.get(CLIENT_IP_HEADER) ?? '');
         return ctx.json({ ok: true });
       }),
     },

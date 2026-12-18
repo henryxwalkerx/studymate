@@ -170,6 +170,7 @@ const config = readConfig({
   ...process.env,
   // Nie echte Mails, auch wenn im Terminal ein Mailkonto gesetzt ist
   STUDYMATE_SMTP_HOST: '', STUDYMATE_SMTP_USER: '', STUDYMATE_SMTP_PASS: '', STUDYMATE_SMTP_FROM: '',
+  STUDYMATE_PUBLIC_URL: '', STUDYMATE_PROXY_IP_HEADER: '', STUDYMATE_MODE: '',
   STUDYMATE_DB: AI_DB_FILE,
   STUDYMATE_DEV_OUTBOX: AI_OUTBOX,
   BETTER_AUTH_SECRET: 'e2e-secret-only-for-automated-browser-tests-0123',

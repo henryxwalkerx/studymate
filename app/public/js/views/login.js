@@ -18,6 +18,7 @@ const SERVER_ERRORS = {
   wrongPassword: 'The email or the password is wrong.',
   exists: 'There is already an account for this address. Sign in instead.',
   rateLimit: 'There are too many sign-in requests right now. Wait a minute, then try again.',
+  passwordLimit: 'There were too many attempts with a wrong password. Wait 15 minutes, or choose a new password with “Forgot your password?”.',
   offline: "StudyMate can't be reached. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
 };
@@ -240,7 +241,8 @@ export function show(root) {
       }
       const body = await res.json().catch(() => ({}));
       const code = String(body?.code ?? '');
-      if (res.status === 429) showError(SERVER_ERRORS.rateLimit, null);
+      if (code === 'PASSWORD_RATE_LIMITED') showError(SERVER_ERRORS.passwordLimit, null);
+      else if (res.status === 429) showError(SERVER_ERRORS.rateLimit, null);
       else if (code === 'INVALID_EMAIL') showError(EMAIL_ERRORS.format, input);
       else if (code === 'INVALID_EMAIL_OR_PASSWORD') showError(SERVER_ERRORS.wrongPassword, null);
       else if (code.startsWith('USER_ALREADY_EXISTS')) showError(SERVER_ERRORS.exists, input);

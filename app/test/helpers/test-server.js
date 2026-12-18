@@ -17,15 +17,16 @@ export const FAILING_MAIL_PREFIX = 'mailer.fails.';
 /**
  * @param {{ catalogFile?: string, random?: () => number, ai?: import('../../server/ai/client.js').Ai | null,
  *   aiSettings?: Partial<import('../../server/ai/exercises.js').AiSettings>, startJobs?: boolean,
- *   mailer?: import('../../server/mailer.js').Mailer }} [options]
+ *   env?: Record<string, string>, mailer?: import('../../server/mailer.js').Mailer }} [options]
  *   catalogFile: anderer Katalog (z. B. ein fehlender); random: fester Zufall fürs Üben; ai: KI-Ersatz
  *   mit aufgezeichneten Antworten (ohne Angabe: keine KI, nie ein echter Aufruf); aiSettings: Schalter
- *   und Budget; startJobs false: Jobs laufen nur über kick() und drain(); mailer: statt des sammelnden
+ *   und Budget; startJobs false: Jobs laufen nur über kick() und drain(); mailer: statt des sammelnden;
+ *   env: weitere Einstellungen
  * @returns {Promise<{ port: number, origin: string, dir: string, sent: Array<{ email: string, url: string }>,
  *   resets: Array<{ email: string, url: string }>, app: Awaited<ReturnType<typeof startServer>>, stop: () => Promise<void> }>}
  */
 export async function startTestServer({
-  catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random, ai, aiSettings, startJobs, mailer,
+  catalogFile = path.join(import.meta.dirname, '..', 'fixtures', 'catalog.json'), random, ai, aiSettings, startJobs, mailer, env,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studymate-test-'));
   const config = readConfig({
@@ -33,6 +34,7 @@ export async function startTestServer({
     STUDYMATE_DB: path.join(dir, 'test.db'),
     BETTER_AUTH_SECRET: TEST_SECRET,
     STUDYMATE_CATALOG: catalogFile,
+    ...env,
   });
   /** @type {Array<{ email: string, url: string }>} */
   const sent = [];
