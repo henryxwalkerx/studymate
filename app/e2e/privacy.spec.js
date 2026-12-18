@@ -12,6 +12,7 @@ import {
   widthsWithOverflow,
 } from './layout-checks.js';
 import { lastSignInLink } from './outbox.js';
+import { zurichDay } from '../shared/progress.js';
 
 const SESSION_COOKIE = 'better-auth.session_token';
 const JSON_HEADERS = { Origin: STUDYMATE_TEST_URL, 'Content-Type': 'application/json' };
@@ -219,7 +220,7 @@ test('«Download my data» (Konto): Datei studymate-data-….json mit Konto, Mod
   await expect(panel.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
 
   const { name, data } = await downloadMyData(page);
-  expect(name).toBe(`studymate-data-${new Date().toISOString().slice(0, 10)}.json`);
+  expect(name).toBe(`studymate-data-${zurichDay(new Date())}.json`);
   expect(Object.keys(data)).toEqual(['exportedAt', 'about', 'account', 'sessions', 'modules', 'rounds', 'roundItems', 'answers', 'questionStates',
     'sheets', 'sheetQuestions', 'reports', 'jobs']);
   expect(data.account).toEqual(expect.objectContaining({ email, guest: false, emailVerified: true, createdAt: expect.any(String), updatedAt: expect.any(String) }));

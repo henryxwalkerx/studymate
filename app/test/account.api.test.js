@@ -13,6 +13,7 @@ import { deleteUser, exportUserData } from '../server/account.js';
 import { cleanupGuests } from '../server/guests.js';
 import { saveQuestions } from '../server/practice/questions.js';
 import { enqueueSheet } from '../server/sheets/process.js';
+import { zurichDay } from '../shared/progress.js';
 import { QUESTIONS_901 } from './fixtures/questions-901.js';
 import { aiQuestions, callResult, fakeAi } from './helpers/ai-fakes.js';
 import { authClient } from './helpers/auth-client.js';
@@ -282,7 +283,8 @@ test('Export: genau die eigenen Daten, vollständig, mit Fragetext und ohne Spur
   assert.equal(res.status, 200, res.text);
   assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
   assert.equal(res.headers['cache-control'], 'no-store');
-  const today = new Date().toISOString().slice(0, 10);
+  // Tag in Zürich wie im Server: In UTC scheiterte der Test zwischen 0 und 1 Uhr (Sommerzeit: 2 Uhr)
+  const today = zurichDay(new Date());
   assert.equal(res.headers['content-disposition'], `attachment; filename="studymate-data-${today}.json"; filename*=UTF-8''studymate-data-${today}.json`);
   assert.equal(Number(res.headers['content-length']), Buffer.byteLength(res.text));
   const data = res.json;
