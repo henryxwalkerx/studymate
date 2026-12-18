@@ -1,6 +1,7 @@
 // Einstellungen von StudyMate aus der Umgebung. StudyMate lauscht nur an der Loopback-Adresse
 // und nie auf den Ports 3000–3010, die Lernfluss für sich braucht.
 import path from 'node:path';
+import { checkEmail } from '../shared/email.js';
 import { APP_DIR, LERNFLUSS_DIR } from './protect-lernfluss.js';
 
 export const DEFAULT_PORT = 4100;
@@ -18,6 +19,7 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {string} secretFile Ablage des Entwicklungs-Secrets
  * @property {string | undefined} authSecret aus BETTER_AUTH_SECRET
  * @property {string | undefined} devOutbox Datei, in die der Entwicklungs-Mailer Links zusätzlich schreibt (Tests)
+ * @property {import('./mailer.js').SmtpSettings | null} smtp Mailanbieter (STUDYMATE_SMTP_*); null = keine Mails
  * @property {string} catalogFile lokaler Modulkatalog (bleibt bis zur Zustimmung in ../local/)
  * @property {string | undefined} aiApiKey Claude API (ANTHROPIC_API_KEY); ohne Key keine KI
  * @property {boolean} aiOff Notschalter «KI aus» (STUDYMATE_AI_OFF=1)
@@ -32,6 +34,30 @@ function readBudget(value) {
   const budget = Number(value);
   if (!Number.isFinite(budget) || budget < 0) throw new Error(`STUDYMATE_AI_DAILY_BUDGET_USD ist kein gültiger Betrag: ${value}`);
   return budget;
+}
+
+/**
+ * Mailanbieter: ganz oder gar nicht. Halbe Angaben brechen den Start ab, statt still keine Mails
+ * zu verschicken. Fehlermeldungen nennen nur Namen, nie Werte.
+ * @param {Record<string, string | undefined>} env
+ * @returns {import('./mailer.js').SmtpSettings | null}
+ */
+function readSmtp(env) {
+  const host = env.STUDYMATE_SMTP_HOST?.trim();
+  const user = env.STUDYMATE_SMTP_USER?.trim();
+  const pass = env.STUDYMATE_SMTP_PASS?.trim();
+  const sender = env.STUDYMATE_SMTP_FROM?.trim();
+  if (!host && !user && !pass && !sender) return null;
+  if (!host || !user || !pass) {
+    const missing = Object.entries({ STUDYMATE_SMTP_HOST: host, STUDYMATE_SMTP_USER: user, STUDYMATE_SMTP_PASS: pass })
+      .filter(([, value]) => !value).map(([name]) => name);
+    throw new Error(`Für den Mailversand fehlt noch: ${missing.join(', ')}.`);
+  }
+  const port = Number(env.STUDYMATE_SMTP_PORT || 465);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('STUDYMATE_SMTP_PORT ist kein gültiger Port.');
+  const from = sender || user;
+  if (!checkEmail(from).ok) throw new Error('STUDYMATE_SMTP_FROM (sonst STUDYMATE_SMTP_USER) ist keine gültige Absenderadresse.');
+  return { host, port, user, pass, from };
 }
 
 /**
@@ -67,6 +93,7 @@ export function readConfig(env) {
     secretFile: path.join(APP_DIR, 'var', 'auth-secret'),
     authSecret: env.BETTER_AUTH_SECRET,
     devOutbox: env.STUDYMATE_DEV_OUTBOX ? path.resolve(env.STUDYMATE_DEV_OUTBOX) : undefined,
+    smtp: readSmtp(env),
     catalogFile: path.resolve(env.STUDYMATE_CATALOG ?? path.join(LERNFLUSS_DIR, 'local', 'mbk', 'katalog-inf-2021.json')),
     aiApiKey: env.ANTHROPIC_API_KEY || undefined,
     aiOff: env.STUDYMATE_AI_OFF === '1',

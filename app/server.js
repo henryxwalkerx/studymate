@@ -16,7 +16,7 @@ import { readConfig } from './server/config.js';
 import { migrate, openDatabase, scrubDeleted } from './server/db.js';
 import { cleanupExpiredLinks, cleanupGuests, cleanupJobs, moveGuestData } from './server/guests.js';
 import { safeLogText } from './server/log-safe.js';
-import { createDevMailer } from './server/mailer.js';
+import { createDevMailer, createSmtpMailer } from './server/mailer.js';
 import { MIGRATIONS } from './server/migrations.js';
 import { loadCatalog } from './server/modules/catalog.js';
 import { loadAuthSecret } from './server/secret.js';
@@ -300,8 +300,9 @@ function listen(server, port, host) {
  *   Start, Jobs laufen nur über kick() oder drain() (Tests)
  */
 export async function startServer(config, overrides = {}) {
-  const mailer = overrides.mailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
-  if (!mailer) throw new Error('Im Betrieb fehlt der Mailversand; er kommt mit dem Schritt «Betrieb im Netz».');
+  const smtpMailer = !overrides.mailer && config.smtp ? createSmtpMailer(config.smtp) : null;
+  const mailer = overrides.mailer ?? smtpMailer ?? (config.mode === 'development' ? createDevMailer({ outboxFile: config.devOutbox }) : null);
+  if (!mailer) throw new Error('Im Betrieb fehlt der Mailversand: STUDYMATE_SMTP_HOST, STUDYMATE_SMTP_USER und STUDYMATE_SMTP_PASS setzen.');
   const secret = loadAuthSecret(config);
   const db = openDatabase(config.dbFile);
   migrate(db, MIGRATIONS);
@@ -368,16 +369,22 @@ export async function startServer(config, overrides = {}) {
     clearInterval(cleanupTimer);
     void jobs.stop().finally(() => db.close());
   });
-  return { server, origin, db, auth, jobs, aiSettings };
+  return { server, origin, db, auth, jobs, aiSettings, smtpMailer };
 }
 
 async function main() {
   // Neue Dateien (Datenbank, Secret, Outbox) nur für dich lesbar
   process.umask(0o077);
   const config = readConfig(process.env);
-  const { server, origin } = await startServer(config);
+  const { server, origin, smtpMailer } = await startServer(config);
   console.log(`StudyMate läuft unter ${origin}`);
-  if (config.mode === 'development') {
+  if (smtpMailer) {
+    // Zugangsdaten gleich prüfen, ohne auf den Anbieter zu warten: StudyMate läuft auch ohne ihn
+    smtpMailer.verify().then(
+      () => console.log('  Mailversand: Anmeldung beim Mailanbieter hat geklappt.'),
+      (error) => console.error('  Mailversand funktioniert nicht, STUDYMATE_SMTP_* prüfen:', safeLogText(error)),
+    );
+  } else {
     console.log('  Entwicklungsmodus: Anmeldelinks erscheinen hier im Terminal, es werden keine Mails verschickt.');
   }
   const stop = () => server.close(() => process.exit(0));

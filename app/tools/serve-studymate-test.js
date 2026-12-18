@@ -17,6 +17,8 @@ fs.mkdirSync(E2E_DIR, { recursive: true });
 
 const config = readConfig({
   ...process.env,
+  // Nie echte Mails, auch wenn im Terminal ein Mailkonto gesetzt ist
+  STUDYMATE_SMTP_HOST: '', STUDYMATE_SMTP_USER: '', STUDYMATE_SMTP_PASS: '', STUDYMATE_SMTP_FROM: '',
   STUDYMATE_DB: path.join(E2E_DIR, 'studymate.db'),
   STUDYMATE_DEV_OUTBOX: path.join(E2E_DIR, 'outbox.jsonl'),
   BETTER_AUTH_SECRET: 'e2e-secret-only-for-automated-browser-tests-0123',

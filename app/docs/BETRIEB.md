@@ -18,7 +18,19 @@ KI (nur mit Key **und** Zustimmung): `ANTHROPIC_API_KEY`, `STUDYMATE_MBK_AI_CONS
 
 Die Anmeldeseite nutzt **E-Mail und Passwort** mit jeder Adresse (Entscheid: Schul-E-Mail nicht erzwingen). Es gibt keine Bestätigungsmail. Der Magic Link für Schuladressen ist auf dem Server weiter da, die Seite fordert ihn aber nicht mehr an. Für den Betrieb im Netz: Passwort-Versuche pro Adresse begrenzen (heute nur 60 Anfragen pro Minute und IP).
 
-**Passwort vergessen (seit 17. Dezember 2026):** «Forgot your password?» auf der Anmeldeseite führt auf `/login/forgot`. StudyMate schickt über den Mailer einen Link auf `/login/reset#token=…` (Token im Fragment, in der Datenbank nur gehasht, 30 Minuten gültig, einmalig, höchstens 3 Links pro Adresse in 15 Minuten). Die Antwort ist immer gleich, ob es ein Konto gibt oder nicht. Nach dem Zurücksetzen sind alle Sessions und alle weiteren offenen Links des Kontos beendet; angemeldet wird nicht automatisch. Auch Konten, die bisher nur den Anmeldelink kannten, können so ein Passwort setzen. **Heute ohne echten Mailversand:** Der Link erscheint im Terminal, in dem StudyMate läuft (die Seite sagt das so). Per Mail an andere Personen geht er erst mit dem Mailer aus Punkt 5 unten, und er nützt anderen erst, wenn StudyMate im Netz erreichbar ist (der Link zeigt heute auf `http://127.0.0.1:4100`).
+**Passwort vergessen (seit 17. Dezember 2026):** «Forgot your password?» auf der Anmeldeseite führt auf `/login/forgot`. StudyMate schickt über den Mailer einen Link auf `/login/reset#token=…` (Token im Fragment, in der Datenbank nur gehasht, 30 Minuten gültig, einmalig, höchstens 3 Links pro Adresse in 15 Minuten). Die Antwort ist immer gleich, ob es ein Konto gibt oder nicht. Nach dem Zurücksetzen sind alle Sessions und alle weiteren offenen Links des Kontos beendet; angemeldet wird nicht automatisch. Auch Konten, die bisher nur den Anmeldelink kannten, können so ein Passwort setzen. Ohne Mailkonto erscheint der Link im Terminal, in dem StudyMate läuft (die Seite sagt das so).
+
+**Mailversand einrichten (seit 19. Dezember 2026):** In `var/studymate.env` eintragen, danach StudyMate neu starten. Beim Start steht im Terminal, ob die Anmeldung beim Mailanbieter klappt.
+
+| Variable | Bedeutung |
+|---|---|
+| `STUDYMATE_SMTP_HOST` | z. B. `smtp.gmail.com` |
+| `STUDYMATE_SMTP_PORT` | Standard 465 (TLS); andere Ports, z. B. 587, nur mit STARTTLS |
+| `STUDYMATE_SMTP_USER` | Mailadresse des Kontos |
+| `STUDYMATE_SMTP_PASS` | Passwort; bei Gmail ein App-Passwort (braucht die Bestätigung in zwei Schritten) |
+| `STUDYMATE_SMTP_FROM` | Absenderadresse, falls anders als `STUDYMATE_SMTP_USER` |
+
+Höchstens 300 Mails in 24 Stunden (im Speicher gezählt, ein Neustart setzt zurück). Links und Adressen kommen dabei nie ins Log.
 
 ## Vor dem Betrieb im Netz (Schritt 11) – Pflicht
 
@@ -27,8 +39,8 @@ Aus dem Sicherheitsreview vom 30. Oktober 2026; lokal heute ohne Risiko, im Netz
 1. **Client-IP hinter dem Proxy:** Die Anmelde-Limits zählen pro Socket-Adresse. Hinter nginx/Caddy teilt sich sonst die ganze Schule ein Limit. Die IP nur aus einem fest eingestellten, vertrauten Proxy-Hop nehmen (`X-Forwarded-For` vom Proxy mit `$remote_addr` überschreiben, StudyMate nur ihm glauben); nie blind vom Client.
 2. **HTTPS:** nur HTTPS mit HSTS. Better Auth setzt `Secure`-Cookies nur mit einer https-`baseURL`. Kanonischer Host, Origin und vertraute Origins aus der Konfiguration statt der Loopback-Liste in `server.js`.
 3. **Limits für die eigene API:** Heute gibt es keine Limits pro IP und Person auf `/api/*` (ein Gast schrieb im Test 1200 Antworten in 0,7 s); SQLite blockiert dabei den Prozess. Token-Buckets pro IP und Person, Tageslimits für Antworten und neue Gäste.
-4. **Anmeldemails und Links zum Zurücksetzen:** Pro Adresse je 3 Links in 15 Minuten, aber das Limit liegt im Speicher (Neustart setzt zurück) und es gibt keine Obergrenze über alle Adressen. Dauerhafte Tageslimits pro Adresse, eine globale Obergrenze, eventuell ein CAPTCHA.
-5. **Mailversand:** Im Betrieb fehlt der Mailer noch (StudyMate startet im Modus `production` bewusst nicht ohne). Er braucht `sendSignInLink` und `sendPasswordResetLink` (`server/mailer.js`). Eigene Absenderdomain mit SPF/DKIM/DMARC (Spur M, Gate G3). Der Mailer darf die Links nie ins Log schreiben. Better Auth wartet beim Anfordern eines Links zum Zurücksetzen auf den Mailer, aber nur bei bestehenden Konten: Mit echtem Versand verriete die Antwortzeit, welche Adressen ein Konto haben. Dann im Hintergrund verschicken (`advanced.backgroundTasks` oder ein Mailer, der nur in eine Warteschlange schreibt). Hinweis: Auch «Create account» verrät heute, ob eine Adresse vergeben ist.
+4. **Anmeldemails und Links zum Zurücksetzen:** Pro Adresse je 3 Links in 15 Minuten, dazu 300 Mails in 24 Stunden über alle Adressen, aber beide Limits liegen im Speicher (Neustart setzt zurück). Dauerhafte Tageslimits pro Adresse, eventuell ein CAPTCHA.
+5. **Mailversand:** Der Versand über SMTP steht (siehe «Mailversand einrichten»); im Modus `production` startet StudyMate nur damit. Die Links zum Zurücksetzen gehen im Hintergrund raus, damit die Antwortzeit nicht verrät, welche Adressen ein Konto haben. Noch offen: eigene Absenderdomain mit SPF/DKIM/DMARC (Spur M, Gate G3). Hinweis: Auch «Create account» verrät heute, ob eine Adresse vergeben ist.
 6. **Reverse-Proxy-Grenzen:** Timeouts gegen langsame Verbindungen, `client_max_body_size` ≥ 21m, lange `proxy_read_timeout`, Höchstzahl Verbindungen.
 7. **Speichergrenze beim Lesen:** Die RSS-Messung alle 200 ms reicht lokal; auf einem geteilten Server zusätzlich eine Grenze des Betriebssystems (cgroup/ulimit) für den Lese-Prozess.
 8. **Dienst:** systemd, Schreibrecht nur auf `app/var/`, Geheimnisse in einer Datei mit 600, `STUDYMATE_MODE=production` (andere Werte brechen den Start ab).

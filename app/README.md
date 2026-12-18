@@ -24,7 +24,7 @@ Bilder der Browser-Prüfung landen in `test-results/screens/`.
 
 ## Anmelden in der Entwicklung
 
-StudyMate verschickt im Entwicklungsmodus keine Mails. Nach «Send sign-in link» erscheint der Anmeldelink im Terminal, in dem StudyMate läuft (bei `studymate.command` im Terminalfenster). Den Link im selben Browser öffnen und auf «Sign in» klicken; er gilt 10 Minuten und nur einmal.
+Ohne Mailkonto verschickt StudyMate keine Mails (einrichten: `docs/BETRIEB.md`, «Mailversand einrichten»). Nach «Send sign-in link» erscheint der Anmeldelink im Terminal, in dem StudyMate läuft (bei `studymate.command` im Terminalfenster). Den Link im selben Browser öffnen und auf «Sign in» klicken; er gilt 10 Minuten und nur einmal.
 
 Datenbank (`var/studymate.db`) und das Entwicklungs-Secret (`var/auth-secret`) legt StudyMate beim ersten Start selbst an; beide sind nicht im Repository.
 

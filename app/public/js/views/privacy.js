@@ -30,6 +30,8 @@ export function show(root) {
           <li><strong>Reports</strong> you send about a question.</li>
           <li><strong>In this browser:</strong> your colour theme, and an answer that couldn't be sent yet until it's sent.</li>
         </ul>
+        <p class="privacy-mail" hidden>If you reset your password, this server sends you the link through an email provider.
+          The provider processes your email address and the email.</p>
         <p>There's no tracking, no advertising and no content from other websites.</p>
       </section>
 
@@ -55,11 +57,13 @@ export function show(root) {
     </div>
   `);
   const state = /** @type {HTMLElement} */ (root.querySelector('.privacy-ai-state'));
+  const mail = /** @type {HTMLElement} */ (root.querySelector('.privacy-mail'));
   void (async () => {
     try {
       const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
       if (!res.ok) throw new Error(`Status ${res.status}`);
-      const session = /** @type {{ features?: { exercises?: boolean } }} */ (await res.json());
+      const session = /** @type {{ mailDelivery?: string, features?: { exercises?: boolean } }} */ (await res.json());
+      mail.hidden = session.mailDelivery !== 'email';
       state.textContent = session.features?.exercises
         ? 'This server uses the AI.'
         : "This server doesn't use the AI at the moment: nothing is sent to Anthropic.";

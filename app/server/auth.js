@@ -101,14 +101,21 @@ export async function createAuth({ db, origin, trustedOrigins, secret, mailer, o
     resetsPerAddress.set(address, recent);
     // Token im Fragment (#): Es geht nie an den Server, ein Scanner verbraucht nichts
     const url = `${origin}/login/reset#token=${encodeURIComponent(token)}`;
-    try {
-      await mailer.sendPasswordResetLink({ email: address, url });
-    } catch (error) {
-      const index = recent.indexOf(sentAt);
-      if (index >= 0) recent.splice(index, 1);
-      discard();
-      console.error('[auth] Link zum Zurücksetzen nicht verschickt:', safeLogText(error));
-    }
+    // Nicht auf den Versand warten: Die Antwortzeit verriete sonst, ob es das Konto gibt
+    void (async () => {
+      try {
+        await mailer.sendPasswordResetLink({ email: address, url });
+      } catch (error) {
+        console.error('[auth] Link zum Zurücksetzen nicht verschickt:', safeLogText(error));
+        const index = recent.indexOf(sentAt);
+        if (index >= 0) recent.splice(index, 1);
+        try {
+          discard();
+        } catch {
+          // StudyMate wurde inzwischen beendet (Datenbank zu); der Link läuft von selbst ab
+        }
+      }
+    })();
   };
   const tooManyLinks = () => new APIError('TOO_MANY_REQUESTS', {
     message: 'Too many sign-in links for this address.', code: 'ADDRESS_RATE_LIMITED',
