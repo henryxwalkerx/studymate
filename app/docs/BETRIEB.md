@@ -1,10 +1,10 @@
 # StudyMate – Betrieb
 
-Stand: 19. Dezember 2026. StudyMate läuft lokal (127.0.0.1:4100, `studymate.command`) und öffentlich auf einem eigenen Server (siehe «Öffentlicher Server»). Diese Anleitung sagt auch, was für den Betrieb im Netz noch fehlt und was vor dem Pilot (Schritt 12, Gate G4) zu entscheiden ist.
+Stand: 20. Dezember 2026. StudyMate läuft lokal (127.0.0.1:4100, `studymate.command`) und öffentlich auf einem eigenen Server (siehe «Öffentlicher Server»). Diese Anleitung sagt auch, was für den Betrieb im Netz noch fehlt und was vor dem Pilot (Schritt 12, Gate G4) zu entscheiden ist.
 
 ## Öffentlicher Server (seit 19. Dezember 2026)
 
-Adresse: vorübergehend https://studymate.tenvey.com, geplant ist `trystudymate.ch`. Ubuntu-Server bei Oracle in Zürich, Zugang per SSH-Schlüssel (`ssh studymate`, nur bei Ilario eingerichtet).
+Adresse: https://trystudymate.ch (Domain und DNS bei Hostpoint). `www.trystudymate.ch` und die erste Adresse `studymate.tenvey.com` leiten dorthin weiter. Ubuntu-Server bei Oracle in Zürich, Zugang per SSH-Schlüssel (`ssh studymate`, nur bei Ilario eingerichtet).
 
 | Was | Wo auf dem Server |
 |---|---|

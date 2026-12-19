@@ -2,7 +2,7 @@
 
 StudyMate ist eine Prüfungstrainer-Website für IT-Lernende. Sie trainiert die ICT-Module nach Modulbaukasten (Pilot: Informatiker/in EFZ am GBC Chur). Ziel ist, dass sie als Website auf **GitHub Pages** läuft.
 
-**Stand heute:** StudyMate ist eine Node.js-Server-App mit Login, SQLite-Datenbank und KI-Aufgaben über die Claude API. GitHub Pages liefert nur statische Dateien aus, deshalb läuft StudyMate öffentlich auf einem eigenen Server: vorübergehend https://studymate.tenvey.com, geplant ist `trystudymate.ch` (Betrieb und neue Version einspielen: `app/docs/BETRIEB.md`). Lokal startet die App so:
+**Stand heute:** StudyMate ist eine Node.js-Server-App mit Login, SQLite-Datenbank und KI-Aufgaben über die Claude API. GitHub Pages liefert nur statische Dateien aus, deshalb läuft StudyMate öffentlich auf einem eigenen Server: https://trystudymate.ch (Betrieb und neue Version einspielen: `app/docs/BETRIEB.md`). Lokal startet die App so:
 
 - per Doppelklick auf `studymate.command` (http://127.0.0.1:4100)
 - oder mit `cd app && npm install && node server.js`
