@@ -13,8 +13,8 @@ export function show(root) {
   renderHtml(root, html`
     <div class="page module-page privacy-page">
       <h1 class="display-title module-title" tabindex="-1">Privacy</h1>
-      <p class="lead">StudyMate is in development and not yet in public use. Who runs it and who is responsible for your
-        data hasn't been decided yet; this page will name them before StudyMate goes live.</p>
+      <p class="lead">StudyMate is a school project and still in development. This page doesn't name a contact for questions about
+        your data yet.</p>
 
       <section class="panel" aria-labelledby="privacy-stored">
         <h2 class="panel-title" id="privacy-stored">What StudyMate stores</h2>

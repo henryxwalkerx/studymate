@@ -133,7 +133,7 @@ for (const [label, base, line] of /** @type {const} */ ([['ohne KI', STUDYMATE_T
     await expect(page.locator('.privacy-ai-state')).toHaveText(line);
     await expect(page.locator('.privacy-ai-state')).toHaveRole('status');
     const main = page.locator('main');
-    await expect(main).toContainText('StudyMate is in development and not yet in public use.');
+    await expect(main).toContainText('StudyMate is a school project and still in development.');
     await expect(main).toContainText("StudyMate doesn't store your IP address or browser details with a session.");
     await expect(main).toContainText("There's no tracking, no advertising and no content from other websites.");
     await expect(main).toContainText('Claude API of Anthropic in the USA. Your email address and your answers are not sent.');
