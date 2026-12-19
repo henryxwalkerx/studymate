@@ -139,6 +139,7 @@ for (const [label, base, line] of /** @type {const} */ ([['ohne KI', STUDYMATE_T
     await expect(main).toContainText('Claude API of Anthropic in the USA. Your email address and your answers are not sent.');
     await expect(main).toContainText('Download my data (in the account menu) gives you everything StudyMate stores about you as a JSON file.');
     await expect(main).toContainText('As a guest, Leave guest mode does the same.');
+    await expect(main).toContainText('The public server makes a backup every night and keeps it for up to 14 days.');
     // Die Sektionen sind über ihre Überschrift benannt
     for (const name of ['What StudyMate stores', 'AI', 'What you can do']) await expect(page.getByRole('region', { name })).toBeVisible();
     await page.getByRole('link', { name: 'Start page' }).click();

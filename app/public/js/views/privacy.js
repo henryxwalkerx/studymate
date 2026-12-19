@@ -51,6 +51,8 @@ export function show(root) {
           <li><strong>Delete my account</strong> deletes your account with your modules, progress, worksheets and reports.
             As a guest, <strong>Leave guest mode</strong> does the same.</li>
           <li>You can delete each worksheet on its own at any time.</li>
+          <li>The public server makes a backup every night and keeps it for up to 14 days. What you delete disappears from
+            the backups after that.</li>
         </ul>
       </section>
       <p class="module-actions"><a class="text-link" href="/">Start page</a></p>

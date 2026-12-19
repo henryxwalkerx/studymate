@@ -1,6 +1,32 @@
 # StudyMate – Betrieb
 
-Stand: 30. Oktober 2026, nach Schritt 10 und dem lokal machbaren Teil von Schritt 12. StudyMate läuft bisher nur lokal (127.0.0.1:4100, `studymate.command`). Diese Anleitung sagt, was für den Betrieb im Netz (Plan Schritt 11) noch fehlt und was vor dem Pilot (Schritt 12, Gate G4) zu entscheiden ist.
+Stand: 19. Dezember 2026. StudyMate läuft lokal (127.0.0.1:4100, `studymate.command`) und öffentlich auf einem eigenen Server (siehe «Öffentlicher Server»). Diese Anleitung sagt auch, was für den Betrieb im Netz noch fehlt und was vor dem Pilot (Schritt 12, Gate G4) zu entscheiden ist.
+
+## Öffentlicher Server (seit 19. Dezember 2026)
+
+Adresse: vorübergehend https://studymate.tenvey.com, geplant ist `trystudymate.ch`. Ubuntu-Server bei Oracle in Zürich, Zugang per SSH-Schlüssel (`ssh studymate`, nur bei Ilario eingerichtet).
+
+| Was | Wo auf dem Server |
+|---|---|
+| Code (Kopie dieses Repos) | `/opt/studymate`, Node in `/opt/node` |
+| Datenbank, Katalog, Arbeitsblätter | `/var/lib/studymate` |
+| Einstellungen | `/etc/studymate/studymate.env` |
+| Schlüssel (Mail, KI), nur für root lesbar | `/etc/studymate/geheim.env` |
+| Dienst | `studymate.service` (systemd) |
+| HTTPS | Caddy, `/etc/caddy/Caddyfile` |
+| Sicherung | `studymate-sicherung.timer`, jede Nacht 3.15 Uhr nach `/var/lib/studymate-sicherung`, bis 14 Tage |
+
+**Neue Version einspielen** (nach dem Push):
+
+```bash
+ssh studymate 'sudo git -C /opt/studymate pull --ff-only && sudo systemctl restart studymate'
+```
+
+Haben sich Pakete geändert, vor dem Neustart in `/opt/studymate/app` noch `sudo env PATH=/opt/node/bin:$PATH npm ci --omit=dev` ausführen. Log ansehen: `ssh studymate 'sudo journalctl -u studymate -n 50'`.
+
+**Adresse wechseln:** DNS-Eintrag (A) auf den Server setzen, `STUDYMATE_PUBLIC_URL` und das Caddyfile anpassen, Absenderdomain beim Mailanbieter bestätigen und `STUDYMATE_SMTP_FROM` ändern, dann `studymate` und `caddy` neu starten. Wer angemeldet war, muss sich neu anmelden.
+
+Noch offen: Die Sicherung liegt auf demselben Server, eine verschlüsselte Kopie ausser Haus fehlt.
 
 ## Was lokal schon geht
 
@@ -37,20 +63,20 @@ Höchstens 300 Mails in 24 Stunden (im Speicher gezählt, ein Neustart setzt zur
 Aus dem Sicherheitsreview vom 30. Oktober 2026; lokal heute ohne Risiko, im Netz nicht:
 
 1. **Client-IP hinter dem Proxy (Code steht seit 19. Dezember 2026):** Die Anmelde-Limits zählen pro Client. `STUDYMATE_PROXY_IP_HEADER` nennt den Header, in dem der eigene Proxy die IP meldet: `cf-connecting-ip` (Cloudflare Tunnel), `x-real-ip` (nginx) oder `x-forwarded-for` (Caddy; es zählt der letzte Eintrag). Der Proxy muss diesen Header selbst setzen, nicht vom Client durchreichen.
-2. **HTTPS (Code steht seit 19. Dezember 2026):** `STUDYMATE_PUBLIC_URL=https://…` (ohne Pfad) setzt Links, Origin-Prüfung, `Secure`-Cookies und HSTS auf die öffentliche Adresse; lokale Aufrufe leiten dorthin um. Braucht `STUDYMATE_MODE=production`, `BETTER_AUTH_SECRET` (mindestens 32 Zeichen) und den Mailversand. StudyMate lauscht weiter nur auf 127.0.0.1: Der Proxy läuft auf derselben Maschine, macht HTTPS (samt Umleitung von HTTP) und reicht den Host-Header unverändert weiter. Noch offen: Domain und Server.
+2. **HTTPS (Code steht seit 19. Dezember 2026):** `STUDYMATE_PUBLIC_URL=https://…` (ohne Pfad) setzt Links, Origin-Prüfung, `Secure`-Cookies und HSTS auf die öffentliche Adresse; lokale Aufrufe leiten dorthin um. Braucht `STUDYMATE_MODE=production`, `BETTER_AUTH_SECRET` (mindestens 32 Zeichen) und den Mailversand. StudyMate lauscht weiter nur auf 127.0.0.1: Der Proxy läuft auf derselben Maschine, macht HTTPS (samt Umleitung von HTTP) und reicht den Host-Header unverändert weiter. Auf dem öffentlichen Server macht das Caddy.
 3. **Limits (Code steht seit 19. Dezember 2026, `server/limits.js`):** Mit öffentlicher Adresse gelten auf `/api/*` pro IP 20 Anfragen pro Sekunde (Spitze 1200, eine Klasse teilt sich die Schul-IP), pro Session 3 pro Sekunde (Spitze 120) und 300 neue Gäste pro IP in 24 Stunden. Alles liegt im Speicher, ein Neustart setzt zurück.
 4. **Anmeldemails und Links zum Zurücksetzen:** Pro Adresse je 3 Links in 15 Minuten, dazu 300 Mails in 24 Stunden über alle Adressen, aber beide Limits liegen im Speicher (Neustart setzt zurück). Dauerhafte Tageslimits pro Adresse, eventuell ein CAPTCHA.
-5. **Mailversand:** Der Versand über SMTP steht (siehe «Mailversand einrichten»); im Modus `production` startet StudyMate nur damit. Die Links zum Zurücksetzen gehen im Hintergrund raus, damit die Antwortzeit nicht verrät, welche Adressen ein Konto haben. Noch offen: eigene Absenderdomain mit SPF/DKIM/DMARC (Spur M, Gate G3). Hinweis: Auch «Create account» verrät heute, ob eine Adresse vergeben ist.
+5. **Mailversand:** Der Versand über SMTP steht (siehe «Mailversand einrichten»); im Modus `production` startet StudyMate nur damit. Die Links zum Zurücksetzen gehen im Hintergrund raus, damit die Antwortzeit nicht verrät, welche Adressen ein Konto haben. Der öffentliche Server verschickt über Resend mit bestätigter Absenderdomain. Hinweis: Auch «Create account» verrät heute, ob eine Adresse vergeben ist.
 6. **Reverse-Proxy-Grenzen:** Timeouts gegen langsame Verbindungen, `client_max_body_size` ≥ 21m, lange `proxy_read_timeout`, Höchstzahl Verbindungen.
 7. **Speichergrenze beim Lesen:** Die RSS-Messung alle 200 ms reicht lokal; auf einem geteilten Server zusätzlich eine Grenze des Betriebssystems (cgroup/ulimit) für den Lese-Prozess.
 8. **Dienst:** systemd, Schreibrecht nur auf `app/var/`, Geheimnisse in einer Datei mit 600, `STUDYMATE_MODE=production` (andere Werte brechen den Start ab).
-9. **Sicherung:** nächtlich `npm run backup`, verschlüsselt ausser Haus, Löschfrist. Achtung: Eine Wiederherstellung bringt Konten zurück, die nach der Sicherung gelöscht wurden – dafür braucht es ein Löschprotokoll, das nach dem Zurückspielen erneut angewendet wird.
+9. **Sicherung:** nächtlich mit Löschfrist steht; es fehlt die verschlüsselte Kopie ausser Haus. Achtung: Eine Wiederherstellung bringt Konten zurück, die nach der Sicherung gelöscht wurden – dafür braucht es ein Löschprotokoll, das nach dem Zurückspielen erneut angewendet wird.
 10. **Logs:** `ANTHROPIC_LOG` nie einschalten (das SDK schriebe Blattinhalte ins Log).
 
 ## Vor dem Pilot (Schritt 12, Gate G4) – Entscheide
 
 - **Zustimmung von ICT-Berufsbildung Schweiz** (schriftlich): erst dann `STUDYMATE_MBK_AI_CONSENT=yes`. Auch heute sieht jede Person ohne Anmeldung die Handlungsziele der vorbereiteten Module; ob das so bleiben darf, gehört zur Anfrage.
-- **GBC:** Betrieb, Verantwortung, Datenschutz (F13). Die Seite `/privacy` sagt bis dahin offen, dass das noch nicht entschieden ist; vor dem Start Verantwortliche und Kontakt eintragen.
+- **GBC:** Betrieb, Verantwortung, Datenschutz (F13). Die Seite `/privacy` sagt offen, dass noch kein Kontakt genannt ist; Verantwortliche und Kontakt so bald wie möglich eintragen.
 - **API-Key und Budget** (F7), danach die KI-Probe mit fachkundiger Bewertung (Gate G2).
 - **Frage 2** ist mit der Empfehlung umgesetzt: KI-Aufgaben einmal pro Modulversion, geteilt.
 - **VoiceOver** (iOS, macOS) für Anmelden, Üben, Hochladen und Fortschritt am echten Gerät prüfen; Tastatur, 320 px Breite (entspricht 400 % Zoom) und Textabstände prüft `npm run check` automatisch.
