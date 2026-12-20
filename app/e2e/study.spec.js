@@ -52,6 +52,82 @@ test('Begriffe: alphabetisch, Abkürzung nur, wo es eine gibt', async ({ page })
   await expect(page).toHaveURL(MODULE);
 });
 
+test('Karteikarten sortieren: umdrehen, Know und Still learning, rückgängig, Auswertung, nur die offenen nochmals', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await page.goto(`${MODULE}/terms`);
+  const card = page.locator('.flashcard');
+  const text = page.locator('.flashcard-text');
+  const place = page.locator('.practice-counter');
+  const tally = page.locator('.tally-count');
+  await expect(text).toHaveText('Änderungsprotokoll');
+  await expect(place).toHaveText('1 / 3');
+  await card.click();
+  await expect(card).toHaveClass(/is-flipped/);
+  await expect(page.locator('.flashcard-side')).toHaveText('Explanation');
+  await expect(page.locator('.flashcard-status')).toContainText('Explanation: ');
+  await card.click();
+  await expect(text).toHaveText('Änderungsprotokoll');
+
+  await page.getByRole('button', { name: 'Know', exact: true }).click();
+  await expect(text).toHaveText('Testdienst');
+  await expect(card).toBeFocused();
+  await expect(place).toHaveText('2 / 3');
+  await expect(tally).toHaveText(['0', '1']);
+  await page.getByRole('button', { name: 'Undo last card' }).click();
+  await expect(text).toHaveText('Änderungsprotokoll');
+  await expect(tally).toHaveText(['0', '0']);
+
+  // Tasten: Leertaste dreht um, Pfeile sortieren
+  await card.focus();
+  await page.keyboard.press('Space');
+  await expect(card).toHaveClass(/is-flipped/);
+  await page.keyboard.press('ArrowRight');
+  await expect(text).toHaveText('Testdienst');
+  await page.keyboard.press('ArrowLeft');
+  await expect(text).toContainText('Zeitdienst-Testprotokoll');
+  await page.keyboard.press('ArrowRight');
+  const end = page.getByRole('region', { name: 'All cards sorted.' });
+  await expect(end.getByRole('heading')).toBeFocused();
+  await expect(tally).toHaveText(['2', '1']);
+
+  await end.getByRole('button', { name: 'Review 1 card' }).click();
+  await expect(text).toHaveText('Testdienst');
+  await expect(place).toHaveText('1 / 1');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { name: 'You know every card.' })).toBeFocused();
+  await page.getByRole('button', { name: 'Restart flashcards' }).click();
+  await expect(place).toHaveText('1 / 3');
+  expect(errors, 'Konsolenfehler').toEqual([]);
+});
+
+test('Karteikarten auf der Modulseite blättern; Menü wechselt den Lernmodus', async ({ page }) => {
+  await page.goto(MODULE);
+  const deck = page.getByRole('group', { name: 'Flashcards' });
+  await expect(deck.locator('.deck-place')).toHaveText(/1 \/ 3$/);
+  await deck.getByRole('button', { name: 'Next card' }).click();
+  await expect(deck.locator('.flashcard-text')).toHaveText('Testdienst');
+  await deck.getByRole('button', { name: 'Previous card' }).click();
+  await expect(deck.locator('.deck-place')).toHaveText(/1 \/ 3$/);
+  await expect(deck.getByRole('button', { name: 'Previous card' })).toHaveAttribute('aria-disabled', 'true');
+  await deck.getByRole('button', { name: 'Shuffle cards' }).click();
+  await expect(deck.getByRole('button', { name: 'Shuffle cards' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto(`${MODULE}/terms`);
+  const menu = page.locator('.mode-menu');
+  await menu.locator('summary').click();
+  await expect(menu.getByRole('link')).toHaveText(['Multiple choice', 'Written part', 'Key terms', 'Module overview']);
+  await expect(menu.getByRole('link', { name: 'Key terms' })).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(menu.getByRole('link')).toHaveCount(0);
+  await expect(menu.locator('summary')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await menu.getByRole('link', { name: 'Written part' }).click();
+  await expect(page).toHaveURL(`${MODULE}/written`);
+  await page.getByRole('link', { name: 'Back to module' }).click();
+  // Ausserhalb der Lernseiten ist die Kopfzeile wieder da
+  await expect(page.locator('.topbar')).toBeVisible();
+});
+
 test('Modul ohne feste Inhalte, unbekanntes Modul und Fehler mit neuem Versuch', async ({ page }) => {
   await page.goto(`${STUDYMATE_TEST_URL}/module/904`);
   await expect(page.getByRole('region', { name: 'Learning objectives' })).toBeVisible();

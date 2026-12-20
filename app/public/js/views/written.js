@@ -1,7 +1,7 @@
 // Schriftlicher Teil: offene Fragen mit Musterlösung und Punkten zum Selbstprüfen. Es läuft keine
 // KI: Niemand bewertet die Antwort, und sie verlässt den Browser nicht (das sagt die Seite auch).
 import { html, renderHtml } from '../html.js';
-import { showStudyPage } from '../study-page.js';
+import { keepStudyPage, showStudyPage } from '../study-page.js';
 
 export const title = 'Written part';
 
@@ -12,18 +12,19 @@ export const title = 'Written part';
  */
 export function show(root, params, { refresh = false } = {}) {
   // An- oder Abmelden in einem anderen Tab ändert hier nichts: Getippte Antworten bleiben stehen
-  if (refresh && root.querySelector('.written-list')) return undefined;
+  if (refresh && root.querySelector('.written-list')) return keepStudyPage(root, params.id);
   return showStudyPage(root, params.id, {
+    mode: 'written',
     heading: 'Written part',
     missing: 'There are no written questions for',
     count: (content) => content.written.length,
     draw: (body, { written }) => {
       renderHtml(body, html`
-        <p class="module-note">Answer in your own words, then compare with the model answer. Your answers stay on this page:
+        <p class="study-note">Answer in your own words, then compare with the model answer. Your answers stay on this page:
           StudyMate doesn't save or grade them. Questions and model answers were written by AI. No person has checked them yet.</p>
         <ol class="written-list">
           ${written.map((task, index) => html`
-            <li class="panel written-task">
+            <li class="question-card written-task">
               <h2 class="written-title"><span class="written-meta">Question ${index + 1} of ${written.length} · Objective ${task.objective}</span>
                 <span class="written-prompt" lang="de">${task.prompt}</span></h2>
               <label class="field-label" for="${`answer-${index}`}">Your answer<span class="visually-hidden"> to question ${index + 1}</span></label>

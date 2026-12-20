@@ -12,41 +12,82 @@
   list-style: none;
 }
 
+/* Kacheln der Lernmodi auf der Modulseite */
+.study-material {
+  margin-top: 32px;
+}
+
+.study-list {
+  gap: 12px;
+}
+
 .study-link {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 44px;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  min-height: 64px;
   padding: 12px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
+  border-bottom: 4px solid transparent;
   border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-strong);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.study-link .icon {
+  width: 28px;
+  height: 28px;
 }
 
 .study-link:hover {
-  background: var(--surface-hover);
+  border-bottom-color: var(--primary);
+}
+
+.study-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .study-name {
-  color: var(--primary-text);
+  color: var(--text-strong);
   font-weight: 700;
 }
 
 .study-text {
   color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.study-note {
+  margin-top: 16px;
+  color: var(--muted);
   font-size: 0.9rem;
+}
+
+.section-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.term-section {
+  margin-top: 40px;
 }
 
 .term-list {
   display: grid;
-  gap: 12px;
-  margin: 24px 0 0;
+  gap: 10px;
+  margin: 16px 0 0;
 }
 
 .term {
   padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
   overflow-wrap: anywhere;
 }
 
@@ -54,13 +95,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-content: flex-start;
   gap: 4px 8px;
   color: var(--text-strong);
-  font-weight: 700;
+  font-size: 1.05rem;
 }
 
 .term-text {
-  margin: 6px 0 0;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .written-list {
@@ -73,16 +117,18 @@
 }
 
 .written-title {
-  margin-bottom: 16px;
-  font-size: 1.1rem;
+  margin-bottom: 28px;
+  font-size: 1.2rem;
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .written-meta {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 14px;
   color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 400;
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 /* Zeilenumbrüche aus dem Inhalt (Code, Aufzählungen) bleiben */
@@ -103,8 +149,9 @@
 .written-solution {
   margin-top: 16px;
   padding: 16px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
+  animation: card-in 0.25s ease-out;
 }
 
 .written-subtitle {
@@ -133,4 +180,27 @@
   width: 20px;
   height: 20px;
   accent-color: var(--primary);
+}
+
+@media (min-width: 720px) {
+  .study-list {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  /* Begriff links, Erklärung rechts, dazwischen eine Linie */
+  .term {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 24px;
+    padding: 18px 24px;
+  }
+
+  .term-text {
+    margin: 0;
+    padding: 0 0 0 24px;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
 }

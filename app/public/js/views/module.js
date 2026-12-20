@@ -7,10 +7,12 @@
 import { examDateRange, isValidExamDate } from '../../../shared/exam-date.js';
 import { READINESS_ANSWERS } from '../../../shared/progress.js';
 import { moduleLabel, modulePath } from '../../../shared/modules.js';
+import { mountFlashcards } from '../flashcards.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
 import { bar, formatDay, inDays, objectiveStanding, plural, testDateLink } from '../progress-parts.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
+import { MODES } from '../study-top.js';
 
 export const title = 'Module';
 
@@ -447,19 +449,41 @@ function studyPanel(data) {
   const { written = 0, terms = 0 } = data.study ?? {};
   if (written + terms === 0) return '';
   const questions = data.practice?.total ?? 0;
-  /** @param {import('../../../shared/modules.js').ModuleSection} section @param {string} name @param {string} text */
+  /** @param {import('../study-top.js').Mode} section @param {string} name @param {string} text */
   const entry = (section, name, text) => html`
-    <li><a class="study-link" href="${modulePath(data.number, section)}"><span class="study-name">${name}</span> <span class="study-text">${text}</span></a></li>`;
+    <li><a class="study-link" href="${modulePath(data.number, section)}">${MODES[section].icon}<span class="study-words"><span class="study-name">${name}</span> <span class="study-text">${text}</span></span></a></li>`;
   return html`
-    <section class="panel" aria-labelledby="study-title">
-      <h2 class="panel-title" id="study-title">Study material</h2>
+    <section class="study-material" aria-labelledby="study-title">
+      <h2 class="visually-hidden" id="study-title">Study material</h2>
       <ul class="study-list">
         ${questions ? entry('practice', 'Multiple choice', `${plural(questions, 'question', 'questions')}, ten per round`) : ''}
         ${written ? entry('written', 'Written part', `${plural(written, 'question', 'questions')} with model answers`) : ''}
         ${terms ? entry('terms', 'Key terms', `${plural(terms, 'term', 'terms')} with abbreviations`) : ''}
       </ul>
-      <p class="module-note">Written by AI. No person has checked this material yet.</p>
+      ${terms ? html`<div class="deck" role="group" aria-label="Flashcards"></div>` : ''}
+      <p class="study-note">Written by AI. No person has checked this material yet.</p>
     </section>`;
+}
+
+/**
+ * Karteikarten unter den Kacheln. Ohne Antwort verschwindet nur der Platz dafür: Die Kachel
+ * «Key terms» führt weiter zur Seite, und dort steht auch, was nicht ging.
+ * @param {HTMLElement} root
+ * @param {string} number
+ * @param {AbortSignal} signal
+ */
+async function showFlashcards(root, number, signal) {
+  const deck = root.querySelector('.deck');
+  if (!(deck instanceof HTMLElement)) return;
+  try {
+    const res = await fetch(`/api/modules/${number}/study`, { cache: 'no-store', signal });
+    if (!res.ok) throw new Error(`Status ${res.status}`);
+    const { terms } = /** @type {import('../study-page.js').StudyContent} */ (await res.json());
+    if (terms.length === 0) deck.remove();
+    else mountFlashcards(deck, terms, { sort: false, signal });
+  } catch {
+    if (!signal.aborted) deck.remove();
+  }
 }
 
 /**
@@ -492,9 +516,9 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
         <a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'files')}">Scan a worksheet</a>
       </div>
       ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
-      ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
-
       ${studyPanel(data)}
+
+      ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
 
       ${data.exercises ? html`
         <section class="panel" aria-labelledby="exercises-title">
@@ -549,6 +573,7 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
     `,
   });
 
+  void showFlashcards(root, data.number, signal);
   watchExercises({ root, data, label, signal, reload, practicePath, isAccount: data.canSave && !isGuest });
 
   if (!data.canSave) {

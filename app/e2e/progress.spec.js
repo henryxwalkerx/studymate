@@ -790,7 +790,6 @@ test('Rundenende: «See my progress» führt zur Fortschrittsseite mit den Zahle
   await expect(counter).toHaveText('Question 1 of 4');
   for (let i = 0; i < 4; i++) {
     await page.getByRole('button', { name: /Richtige Antwort/ }).click();
-    await page.getByRole('button', { name: 'Check answer' }).click();
     await expect(page.locator('.feedback-title')).toHaveText('Correct.');
     await page.getByRole('button', { name: i < 3 ? 'Next question' : 'See results' }).click();
   }

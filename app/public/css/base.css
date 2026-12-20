@@ -138,6 +138,11 @@ h1[tabindex="-1"]:focus {
   border-radius: 9px;
 }
 
+/* Schwarz-Weiss ausser auf der Startseite: auch das Zeichen */
+body:not(.jack-page) .brand-mark {
+  filter: grayscale(1);
+}
+
 /* Auf Handys nur das Zeichen; der Name bleibt für Screenreader im Linknamen. Der Platz gehört
    dort dem Anmeldestatus («Guest» bzw. Kürzel und Adresse) */
 .brand-name {
@@ -317,7 +322,7 @@ h1[tabindex="-1"]:focus {
   min-height: 44px;
   padding: 0 20px;
   border: 2px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-btn);
   background: transparent;
   font-size: 0.95rem;
   font-weight: 700;
@@ -380,7 +385,7 @@ h1[tabindex="-1"]:focus {
 .btn-lg {
   min-height: 52px;
   padding: 0 26px;
-  border-radius: 12px;
+  border-radius: var(--radius-btn-lg);
   font-size: 1rem;
 }
 

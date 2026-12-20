@@ -436,7 +436,6 @@ async function shownQuestion(page) {
  */
 async function answerRight(page) {
   await page.getByRole('button', { name: RIGHT }).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('.feedback-title')).toHaveText('Correct.');
 }
 
@@ -1090,7 +1089,6 @@ test('Blatt gelöscht, während seine Frage offen ist (anderer Tab): Die Seite b
 
   // Zurück: Antwort auf die (gelöschte) Frage
   await page.getByRole('button', { name: RIGHT }).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   // Es geht ohne die gelöschte Frage weiter (mit einer Frage des Moduls oder, war sie die letzte
   // offene, mit dem Ende der Runde), ohne falsche Begründung
   const nextQuestion = page.locator('.question-title [lang="de"]', { hasText: /^KI-Frage / });

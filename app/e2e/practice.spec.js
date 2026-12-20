@@ -48,18 +48,19 @@ const wrongOption = (page) => page.getByRole('button', { name: /Falsche Antwort/
  * @param {Page} page
  */
 async function shownQuestion(page) {
+  // Nach «Next question» geht die alte Karte erst weg
+  await settle(page);
   const text = await questionHeading(page).textContent();
   return Number(/Testfrage (\d+)/.exec(text ?? '')?.[1]);
 }
 
 /**
- * Wählt eine Option und prüft; wartet auf die Auswertung.
+ * Klickt eine Option an (das gibt die Antwort ab) und wartet auf die Auswertung.
  * @param {Page} page
  * @param {boolean} right
  */
 async function answer(page, right) {
   await (right ? rightOption(page) : wrongOption(page)).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('.feedback-title')).toHaveText(right ? 'Correct.' : 'Not quite - here is why.');
 }
 
@@ -119,29 +120,25 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
   await expect(card.getByText('Written by AI – not reviewed')).toBeVisible();
   await expect(card.locator('.answer-option')).toHaveCount(4);
 
-  // 1: ohne Wahl prüfen → Hinweis; falsch → Erklärung, richtige Antwort in Worten, kommt wieder
+  // 1: Ein Klick gibt die Antwort ab; falsch → Erklärung, richtige Antwort in Worten, kommt wieder
   const first = await shownQuestion(page);
-  await page.getByRole('button', { name: 'Check answer' }).click();
-  await expect(page.getByText('Choose an answer first.')).toBeVisible();
+  await expect(page.getByText('Choose the right answer')).toBeVisible();
   const wrong = wrongOption(page);
   await wrong.click();
   await expect(wrong).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('Choose an answer first.')).toHaveCount(0);
-  // Gewählt ist nicht nur eine andere Farbe: dickerer Rahmen und fette Schrift
-  await expect(wrong).toHaveCSS('border-top-width', '3px');
-  await expect(wrong.locator('.answer-text')).toHaveCSS('font-weight', '800');
-  await expect(rightOption(page)).toHaveCSS('border-top-width', '2px');
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('.feedback-title')).toHaveText('Not quite - here is why.');
   await expect(page.getByText(`Erklärung zu Testfrage ${first}.`)).toBeVisible();
   await expect(page.getByText(/^Learning objective 1: Erstes Testziel/)).toBeVisible();
   await expect(page.getByText('This question comes back at the end of the round.')).toBeVisible();
   await expect(page.getByRole('button', { name: /your answer, incorrect$/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: new RegExp(`Richtige Antwort ${first}\\s*, correct answer$`) })).toHaveCount(1);
-  await expect(page.locator('.feedback-box .visually-hidden')).toHaveText(new RegExp(`^The right answer is [A-D], Richtige Antwort ${first}\\.$`));
+  await expect(page.locator('.feedback-box .visually-hidden')).toHaveText(new RegExp(`^The right answer is [1-4], Richtige Antwort ${first}\\.$`));
   // Falsch ist nie nur Farbe: Kreuz bei der eigenen, Haken bei der richtigen Option
   await expect(page.locator('.answer-option.is-wrong svg')).toHaveCount(1);
   await expect(page.locator('.answer-option.is-right svg')).toHaveCount(1);
+  // Die verpasste Lösung ist gestrichelt, die eigene Wahl durchgezogen
+  await expect(rightOption(page)).toHaveCSS('border-top-style', 'dashed');
+  await expect(wrong).toHaveCSS('border-top-style', 'solid');
   await expect(counter(page)).toHaveText('Question 1 of 5');
   const next = page.getByRole('button', { name: 'Next question' });
   await expect(next).toBeFocused();
@@ -202,30 +199,26 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
-test('Nur Tastatur: A–D und 1–4 wählen, Enter prüft, Fokus auf «Next question», dann auf der neuen Frage', async ({ page }) => {
+test('Nur Tastatur: A–D, 1–4 und Enter antworten, Fokus auf «Next question», dann auf der neuen Frage', async ({ page }) => {
   await continueAsGuest(page);
   await page.goto(`${PRACTICE_901}?objective=2`);
   const options = page.locator('.answer-option');
   await expect(options).toHaveCount(4);
-  for (let i = 0; i < 20; i++) {
-    if (await options.first().evaluate((el) => el === document.activeElement)) break;
-    await page.keyboard.press('Tab');
-  }
-  await expect(options.first()).toBeFocused();
-
-  await page.keyboard.press('c');
-  await expect(options.nth(2)).toHaveAttribute('aria-pressed', 'true');
-  await expect(options.nth(2)).toBeFocused();
-  await page.keyboard.press('2');
-  await expect(options.nth(1)).toHaveAttribute('aria-pressed', 'true');
-  await expect(options.nth(2)).toHaveAttribute('aria-pressed', 'false');
-  await expect(options.nth(1)).toBeFocused();
-
-  const right = await options.evaluateAll((els) => els.findIndex((el) => el.textContent?.includes('Richtige Antwort')));
-  await page.keyboard.press('ABCD'[right]);
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.feedback-title')).toHaveText('Correct.');
   const next = page.getByRole('button', { name: 'Next question' });
+  const focusFirst = async () => {
+    for (let i = 0; i < 20; i++) {
+      if (await options.first().evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    await expect(options.first()).toBeFocused();
+  };
+  const rightIndex = () => options.evaluateAll((els) => els.findIndex((el) => el.textContent?.includes('Richtige Antwort')));
+
+  // Buchstabe
+  await focusFirst();
+  let right = await rightIndex();
+  await page.keyboard.press('abcd'[right]);
+  await expect(page.locator('.feedback-title')).toHaveText('Correct.');
   await expect(next).toBeFocused();
   // Nach der Auswertung ändern Tasten nichts mehr
   await page.keyboard.press(right === 0 ? 'b' : 'a');
@@ -234,18 +227,25 @@ test('Nur Tastatur: A–D und 1–4 wählen, Enter prüft, Fokus auf «Next ques
   await page.keyboard.press('Enter');
   await expect(counter(page)).toHaveText('Question 2 of 4');
   await expect(questionHeading(page)).toBeFocused();
-  // Ausserhalb der Optionen wählen einzelne Tasten nichts (z. B. von der Spracheingabe getippt)
+  // Ausserhalb der Optionen antworten einzelne Tasten nicht (z. B. von der Spracheingabe getippt)
   await page.keyboard.press('c');
   await page.keyboard.press('2');
   await expect(page.locator('.answer-option[aria-pressed="true"]')).toHaveCount(0);
   await expect(questionHeading(page)).toBeFocused();
-  // Enter auf einer noch nicht gewählten Option wählt sie, das zweite Enter prüft
-  await page.keyboard.press('Tab');
-  await expect(options.first()).toBeFocused();
+
+  // Ziffer
+  await focusFirst();
+  right = await rightIndex();
+  await page.keyboard.press('1234'[right]);
+  await expect(page.locator('.feedback-title')).toHaveText('Correct.');
+  await page.keyboard.press('Enter');
+  await expect(counter(page)).toHaveText('Question 3 of 4');
+  await expect(questionHeading(page)).toBeFocused();
+
+  // Enter auf einer Option
+  await focusFirst();
   await page.keyboard.press('Enter');
   await expect(options.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.feedback-title')).toHaveCount(0);
-  await page.keyboard.press('Enter');
   await expect(page.locator('.feedback-title')).toHaveText(/^(Correct\.|Not quite - here is why\.)$/);
 });
 
@@ -283,7 +283,6 @@ test('Zwei Tabs: schon beantwortet → Hinweis und aktueller Stand statt einer z
 
   await answer(other, true);
   await wrongOption(page).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('#notice-status'))
     .toHaveText('This question was already answered, maybe in another tab. Here is where your round stands now.');
   await expect(counter(page)).toHaveText('Question 2 of 10');
@@ -305,7 +304,6 @@ test('Runde in einem anderen Tab ersetzt (404 und 409): ehrlicher Hinweis, neue 
   await other.goto(`${PRACTICE_901}?objective=2`);
   await expect(counter(other)).toHaveText('Question 1 of 4');
   await rightOption(page).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(ended).toContainText(message);
   await expect(ended).toBeFocused();
   await expect(counter(page)).toBeHidden();
@@ -322,7 +320,6 @@ test('Runde in einem anderen Tab ersetzt (404 und 409): ehrlicher Hinweis, neue 
   await other.reload();
   await expect(counter(other)).toHaveText('Question 1 of 4');
   await rightOption(page).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(ended).toContainText(message);
   expect(await openRound(page)).toMatchObject({ answered: 0, total: 4 });
   // Die Antworten auf die gelöschte und die abgebrochene Runde meldet Chromium als 404 und 409
@@ -339,7 +336,6 @@ test('Session endet, während eine Frage offen ist: Hinweis und Weg zurück als 
   })).status);
   expect(signOut).toBe(200);
   await rightOption(page).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('#notice-alert')).toHaveText('Your session has ended.');
   const guest = page.getByRole('button', { name: 'Continue as a guest' });
   await expect(guest).toBeFocused();
@@ -347,33 +343,17 @@ test('Session endet, während eine Frage offen ist: Hinweis und Weg zurück als 
   await expect(counter(page)).toHaveText('Question 1 of 10');
 });
 
-test('Kontrastmodus (forced colors): Die gewählte Option bleibt erkennbar', async ({ page }) => {
+test('Kontrastmodus (forced colors): Wahl und Lösung bleiben ohne Farben erkennbar', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await continueAsGuest(page);
   await page.goto(PRACTICE_901);
-  const options = page.locator('.answer-option');
-  await expect(options).toHaveCount(4);
-  await options.nth(1).click();
-  // Fokus weg von der Option: Ein Fokusrahmen soll hier nichts beweisen
-  await questionHeading(page).click();
-  const seen = await page.evaluate(() => {
-    // Vergleichsfarbe: was der Browser im Kontrastmodus für «Highlight» zeigt
-    const probe = document.createElement('div');
-    probe.style.backgroundColor = 'Highlight';
-    document.body.append(probe);
-    const highlight = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return {
-      active: matchMedia('(forced-colors: active)').matches,
-      highlight,
-      letters: [...document.querySelectorAll('.answer-letter')].map((el) => getComputedStyle(el).backgroundColor),
-      widths: [...document.querySelectorAll('.answer-option')].map((el) => getComputedStyle(el).borderTopWidth),
-    };
-  });
-  expect(seen.active, 'Kontrastmodus aktiv').toBe(true);
-  expect(seen.letters[1], 'gewählt: Buchstabe in der Systemfarbe für Auswahl').toBe(seen.highlight);
-  expect(seen.letters.filter((_, i) => i !== 1).every((color) => color !== seen.highlight), 'andere ohne').toBe(true);
-  expect(seen.widths).toEqual(['2px', '3px', '2px', '2px']);
+  await answer(page, false);
+  expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches), 'Kontrastmodus aktiv').toBe(true);
+  // Kreuz und Haken stehen anstelle der Nummern, die Lösung hat dazu einen gestrichelten Rahmen
+  await expect(wrongOption(page).locator('svg')).toBeVisible();
+  await expect(rightOption(page).locator('svg')).toBeVisible();
+  await expect(rightOption(page)).toHaveCSS('border-top-style', 'dashed');
+  await expect(page.locator('.answer-number')).toHaveCount(2);
 });
 
 test('Antwort kommt nicht an: Wahl bleibt fest, «Try again» sendet dieselbe; nach dem Neuladen steht die Auswertung da', async ({ page }, testInfo) => {
@@ -387,9 +367,7 @@ test('Antwort kommt nicht an: Wahl bleibt fest, «Try again» sendet dieselbe; n
   await page.route(ANSWERS, (route) => route.abort('internetdisconnected'));
   const wrong = wrongOption(page);
   await wrong.click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
-  await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible();
-  // Dauert es, steht es auch in der Live-Region
+  // Dauert es, steht es in der Live-Region
   await expect(page.locator('.feedback-area')).toHaveText('Checking your answer…');
   await expect(page.getByRole('alert').filter({ hasText: "Your answer couldn't be sent." }))
     .toHaveText("Your answer couldn't be sent. Check your connection and try again.", { timeout: 30_000 });
@@ -409,7 +387,6 @@ test('Antwort kommt nicht an: Wahl bleibt fest, «Try again» sendet dieselbe; n
   const second = await shownQuestion(page);
   await page.route(ANSWERS, (route) => route.abort('internetdisconnected'));
   await rightOption(page).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('studymate-pending-answer'))).not.toBeNull();
   await page.reload();
   await page.unroute(ANSWERS);
@@ -540,15 +517,13 @@ for (const scheme of /** @type {const} */ (['light', 'dark'])) {
       await page.getByRole('button', { name: 'Next question' }).click();
     }
     await page.getByRole('button', { name: 'Hint' }).click();
-    await page.locator('.answer-option').first().click();
     await check('question');
     const tab = await tabThrough(page);
     expect(tab.invisible, 'Fokus ohne sichtbaren Rahmen').toEqual([]);
     expect(tab.obscured, 'Fokus unter der Kopfzeile').toEqual([]);
 
     await wrongOption(page).click();
-    await page.getByRole('button', { name: 'Check answer' }).click();
-    await expect(page.locator('.feedback-title')).toHaveText('Not quite - here is why.');
+      await expect(page.locator('.feedback-title')).toHaveText('Not quite - here is why.');
     await check('result-wrong');
     const focus = await tabThrough(page);
     expect(focus.invisible, 'Fokus ohne sichtbaren Rahmen (Auswertung)').toEqual([]);

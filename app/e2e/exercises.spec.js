@@ -192,7 +192,6 @@ const reportStatus = (page) => page.locator('.report-status');
  */
 async function answerRight(page, right = /Richtige (KI-)?Antwort/) {
   await page.getByRole('button', { name: right }).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.locator('.feedback-title')).toHaveText('Correct.');
 }
 
@@ -707,12 +706,11 @@ test('«Report a problem»: nur Tastatur, ohne Grund ein Hinweis, die Meldung la
   await expect(aiChip(page)).toBeVisible();
   const prompt = await page.locator('.question-title [lang="de"]').textContent();
 
-  // Antwort mit der Tastatur: Buchstabe der richtigen Option, dann Enter
+  // Antwort mit der Tastatur: Buchstabe der richtigen Option
   const options = await page.locator('.answer-option .answer-text').allTextContents();
   const right = options.findIndex((option) => option.startsWith('Richtige KI-Antwort'));
   await page.locator('.answer-option').first().focus();
   await page.keyboard.press('ABCD'[right]);
-  await page.keyboard.press('Enter');
   await expect(page.locator('.feedback-title')).toHaveText('Correct.');
   await expect(page.getByRole('button', { name: 'Next question' })).toBeFocused();
   // Vor dem Antworten gibt es nichts zu melden; danach steht die Meldung direkt hinter «Next question»

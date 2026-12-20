@@ -1,23 +1,24 @@
-// Üben: eine Frage pro Bildschirm, vier Optionen, «Check answer», Auswertung mit Erklärung und
-// Handlungsziel, «Next question»; am Rundenende eine kurze Zusammenfassung. Ablauf und Texte wie im
-// Prototyp (studymate/src/app/module/[id]/practice), im Lernfluss-Look. Neu: «I don't know» (zählt
-// als falsch, zeigt die Lösung) und die Hinweise «Again» (Wiederholung am Rundenende) und «Review»
-// (gemeisterte Frage zur Auffrischung).
+// Üben: eine Frage pro Bildschirm, vier Optionen. Ein Klick auf eine Option gibt die Antwort ab;
+// danach Auswertung mit Erklärung und Handlungsziel, «Next question»; am Rundenende eine kurze
+// Zusammenfassung. «I don't know» zählt als falsch und zeigt die Lösung. Hinweise: «Again»
+// (Wiederholung am Rundenende) und «Review» (gemeisterte Frage zur Auffrischung).
 // Bewertet wird nur auf dem Server. Jede Antwort geht über den Antwort-Sender (eine Kennung pro
 // Antwort, weitere Versuche, übersteht ein Neuladen). Starten und Weitermachen ist derselbe Aufruf.
-// Tastatur: A–D oder 1–4 wählt, solange der Fokus auf einer Option steht, Enter auf der gewählten
-// Option prüft. Danach steht der Fokus auf «Next question», bei einer neuen Frage auf ihrer Überschrift.
+// Tastatur: 1–4 oder A–D antwortet, solange der Fokus auf einer Option steht, sonst Enter oder
+// Leertaste auf der Option. Danach steht der Fokus auf «Next question», bei einer neuen Frage auf ihrer Überschrift.
 import { moduleLabel, modulePath } from '../../../shared/modules.js';
 import { createAnswerSender } from '../answer-sender.js';
 import { html, renderHtml } from '../html.js';
 import { icons } from '../icons.js';
 import { showNotice } from '../notice.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
+import { leave } from '../study-motion.js';
+import { enterStudyMode, modeMenu } from '../study-top.js';
 
 export const title = 'Practice';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
-const NUMBER_KEYS = ['1', '2', '3', '4'];
+const NUMBERS = ['1', '2', '3', '4'];
+const LETTER_KEYS = ['A', 'B', 'C', 'D'];
 
 /** @typedef {import('../answer-sender.js').Outcome} Outcome */
 
@@ -128,26 +129,48 @@ export function show(root, params) {
 
   renderHtml(root, html`
     <div class="page practice-page">
-      <div class="practice-top">
-        <h1 class="practice-title" tabindex="-1">Practice ${label}${objective ? html`<span class="practice-filter"> · Objective ${objective}</span>` : ''}</h1>
-        <a class="btn btn-ghost practice-exit" href="${modulePath(number)}">Exit<span class="visually-hidden"> practice</span></a>
+      <div class="study-top">
+        ${modeMenu('practice')}
+        <div class="study-top-middle">
+          <p class="practice-counter" aria-hidden="true"></p>
+          <h1 class="practice-title" tabindex="-1">Practice ${label}${objective ? html`<span class="practice-filter"> · Objective ${objective}</span>` : ''}</h1>
+        </div>
+        <a class="btn btn-ghost study-exit" href="${modulePath(number)}">${icons.cross}<span class="visually-hidden">Exit practice</span></a>
       </div>
-      <p class="practice-counter" aria-hidden="true"></p>
-      <progress class="practice-progress" max="1" value="0" aria-label="Round progress" hidden></progress>
+      <div class="round-bar" hidden>
+        <div class="round-track">
+          <progress class="practice-progress" max="1" value="0" aria-label="Round progress"></progress>
+          <span class="round-count round-done" aria-hidden="true"></span>
+        </div>
+        <span class="round-count round-total" aria-hidden="true"></span>
+      </div>
       <p class="lead practice-status" role="status">Loading questions…</p>
       <div class="practice-body"></div>
     </div>
   `);
   const counter = /** @type {HTMLElement} */ (root.querySelector('.practice-counter'));
   const progress = /** @type {HTMLProgressElement} */ (root.querySelector('.practice-progress'));
+  const bar = /** @type {HTMLElement} */ (root.querySelector('.round-bar'));
+  const barDone = /** @type {HTMLElement} */ (root.querySelector('.round-done'));
+  const barTotal = /** @type {HTMLElement} */ (root.querySelector('.round-total'));
+  const leaveStudyMode = enterStudyMode(root, number, signal);
   const status = /** @type {HTMLElement} */ (root.querySelector('.practice-status'));
   const body = /** @type {HTMLElement} */ (root.querySelector('.practice-body'));
 
-  /** Kopf: «Question 3 of 10» und Balken; null: beides weg (Rundenende, Fehler) */
-  const setProgress = (/** @type {Place | null} */ place) => {
+  /**
+   * Kopf: «Question 3 of 10» und Balken; null: beides weg (Rundenende, Fehler)
+   * @param {Place | null} place
+   * @param {'right' | 'wrong' | ''} [result] färbt den Balken bis zur nächsten Frage
+   */
+  const setProgress = (place, result = '') => {
     counter.textContent = place ? `Question ${place.number} of ${place.total}` : '';
-    progress.hidden = !place;
+    bar.hidden = !place;
     if (!place) return;
+    bar.dataset.result = result;
+    // Über das CSSOM, nicht als style="…" (das verbietet die CSP)
+    bar.style.setProperty('--done', String(place.total ? place.answered / place.total : 0));
+    barDone.textContent = String(place.answered);
+    barTotal.textContent = String(place.total);
     progress.max = place.total;
     progress.value = place.answered;
   };
@@ -309,21 +332,20 @@ export function show(root, params) {
           ${question.origin !== 'sheet' && !question.reviewed ? html`<span class="chip">Written by AI – not reviewed</span>` : ''}
         </div>
         <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
+        <div class="answer-prompt" aria-live="polite"><p>Choose the right answer</p></div>
         <div class="answer-options" role="group" aria-labelledby="question-title">
           ${question.options.map((option, index) => html`
             <button class="answer-option" type="button" aria-pressed="false">
-              <span class="answer-letter">${LETTERS[index]}</span>
+              <span class="answer-mark"><span class="answer-number">${NUMBERS[index]}</span></span>
               <span class="answer-text" lang="de">${option}</span>
-              <span class="answer-mark"></span>
               <span class="visually-hidden answer-result"></span>
             </button>`)}
         </div>
         <div class="hint-area" id="hint-area" aria-live="polite"></div>
         <div class="feedback-area" aria-live="polite"></div>
         <div class="question-actions">
-          ${question.hint ? html`<button class="btn btn-ghost" type="button" data-action="hint" aria-expanded="false" aria-controls="hint-area">Hint</button>` : ''}
-          <button class="btn btn-secondary" type="button" data-action="dont-know">I don't know</button>
-          <button class="btn btn-primary question-main" type="button" data-action="check">Check answer</button>
+          ${question.hint ? html`<button class="btn btn-ghost" type="button" data-action="hint" aria-expanded="false" aria-controls="hint-area">${icons.bulb}Hint</button>` : ''}
+          <button class="btn btn-ghost question-skip" type="button" data-action="dont-know">I don't know</button>
         </div>
       </section>
     `, { focus });
@@ -332,25 +354,22 @@ export function show(root, params) {
     const group = /** @type {HTMLElement} */ (card.querySelector('.answer-options'));
     const buttons = /** @type {HTMLButtonElement[]} */ ([...card.querySelectorAll('.answer-option')]);
     const hintArea = /** @type {HTMLElement} */ (card.querySelector('.hint-area'));
+    const prompt = /** @type {HTMLElement} */ (card.querySelector('.answer-prompt'));
     const feedback = /** @type {HTMLElement} */ (card.querySelector('.feedback-area'));
     const actions = /** @type {HTMLElement} */ (card.querySelector('.question-actions'));
     const hintButton = card.querySelector('[data-action="hint"]');
-    const checkButton = /** @type {HTMLButtonElement} */ (card.querySelector('[data-action="check"]'));
     const dontKnowButton = /** @type {HTMLButtonElement} */ (card.querySelector('[data-action="dont-know"]'));
-    /** @type {number | null} */
-    let selected = null;
     /** Antwort gegeben: Die Wahl steht fest, auch wenn das Senden noch läuft oder scheiterte */
     let committed = false;
     let busy = false;
 
-    /** @param {number} index */
-    const select = (index) => {
+    /** Die Option steht fest und geht gleich an den Server. @param {number} index */
+    const choose = (index) => {
       if (committed) return;
-      selected = index;
       buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-      feedback.replaceChildren();
+      void submit(index);
     };
-    buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));
+    buttons.forEach((button, index) => button.addEventListener('click', () => choose(index)));
 
     hintButton?.addEventListener('click', () => {
       const open = hintButton.getAttribute('aria-expanded') === 'true';
@@ -363,44 +382,30 @@ export function show(root, params) {
     // getippt) wählen nichts aus (WCAG 2.1.4), wie im Prototyp
     group.addEventListener('keydown', (event) => {
       if (committed || event.altKey || event.ctrlKey || event.metaKey) return;
-      const letter = LETTERS.indexOf(event.key.toUpperCase());
-      const index = letter >= 0 ? letter : NUMBER_KEYS.indexOf(event.key);
-      if (index >= 0 && index < buttons.length) {
-        event.preventDefault();
-        select(index);
-        buttons[index].focus();
-        return;
-      }
-      if (event.key === 'Enter' && selected !== null && document.activeElement === buttons[selected]) {
-        event.preventDefault();
-        void submit(selected, checkButton);
-      }
+      const letter = LETTER_KEYS.indexOf(event.key.toUpperCase());
+      const index = letter >= 0 ? letter : NUMBERS.indexOf(event.key);
+      if (index < 0 || index >= buttons.length) return;
+      event.preventDefault();
+      buttons[index].focus();
+      choose(index);
     });
 
-    checkButton.addEventListener('click', () => {
-      if (committed) return;
-      if (selected === null) {
-        renderHtml(feedback, html`<p class="practice-note">Choose an answer first.</p>`);
-        return;
-      }
-      void submit(selected, checkButton);
-    });
     dontKnowButton.addEventListener('click', () => {
       if (!committed) void submit(null, dontKnowButton);
     });
 
     /**
      * @param {number | null} choice null: «I don't know»
-     * @param {HTMLButtonElement} button zeigt «Checking…», solange das Senden läuft
+     * @param {HTMLButtonElement} [button] zeigt «Checking…», solange das Senden läuft
      */
     const submit = async (choice, button) => {
       if (busy) return;
       busy = true;
       committed = true;
-      const text = button.textContent;
+      const text = button?.textContent ?? '';
       // aria-disabled statt disabled: Der Fokus bleibt, wo er ist
-      for (const control of [...buttons, checkButton, dontKnowButton]) control.setAttribute('aria-disabled', 'true');
-      button.textContent = 'Checking…';
+      for (const control of [...buttons, dontKnowButton]) control.setAttribute('aria-disabled', 'true');
+      if (button) button.textContent = 'Checking…';
       // Dauert es, steht es auch in der Live-Region: Der Fokus liegt oft auf der Option, nicht auf dem Knopf
       const slow = setTimeout(() => renderHtml(feedback, html`<p class="practice-note">Checking your answer…</p>`), 500);
       const outcome = await deliver({ roundId, position: question.position, choice });
@@ -412,7 +417,7 @@ export function show(root, params) {
           /** @type {RoundView} */ (/** @type {unknown} */ (outcome.round)));
         return;
       }
-      button.textContent = text;
+      if (button) button.textContent = text;
       if (outcome.status !== 'failed') {
         handleUnsent(outcome);
         return;
@@ -435,18 +440,19 @@ export function show(root, params) {
         const mine = index === result.chosen;
         button.classList.toggle('is-right', right);
         button.classList.toggle('is-wrong', mine && !right);
+        button.classList.toggle('is-dimmed', !mine && !right);
         const mark = /** @type {HTMLElement} */ (button.querySelector('.answer-mark'));
         const words = /** @type {HTMLElement} */ (button.querySelector('.answer-result'));
-        renderHtml(mark, right ? icons.check : mine ? icons.cross : html``);
+        if (right || mine) renderHtml(mark, right ? icons.check : icons.cross);
         // Ergebnis pro Option in Worten: Farbe und Zeichen allein reichen nicht
         words.textContent = right ? (mine ? ', your answer, correct' : ', correct answer') : mine ? ', your answer, incorrect' : '';
       });
       hintArea.replaceChildren();
-      const letter = LETTERS[result.correctChoice];
+      const correctNumber = NUMBERS[result.correctChoice];
+      renderHtml(prompt, html`<p class="feedback-title ${result.correct ? 'is-right' : result.dontKnow ? '' : 'is-wrong'}">${result.correct ? 'Correct.' : result.dontKnow ? 'Here is the answer.' : 'Not quite - here is why.'}</p>`);
       renderHtml(feedback, html`
         <div class="feedback-box ${result.correct ? 'feedback-correct' : result.dontKnow ? '' : 'feedback-wrong'}">
-          <p class="feedback-title">${result.correct ? 'Correct.' : result.dontKnow ? 'Here is the answer.' : 'Not quite - here is why.'}</p>
-          ${result.correct ? '' : html`<p class="visually-hidden">The right answer is ${letter}, <span lang="de">${result.options[result.correctChoice]}</span>.</p>`}
+          ${result.correct ? '' : html`<p class="visually-hidden">The right answer is ${correctNumber}, <span lang="de">${result.options[result.correctChoice]}</span>.</p>`}
           <p class="feedback-text" lang="de">${result.explanation}</p>
           <p class="feedback-objective">Learning objective ${result.objective.number}${result.objective.text ? html`: <span lang="de">${result.objective.text}</span>` : ''}</p>
           ${result.repeatsLater ? html`<p class="feedback-note">This question comes back at the end of the round.</p>` : ''}
@@ -494,9 +500,14 @@ export function show(root, params) {
           }
         });
       }
-      setProgress({ number: place.number, total: after.total, answered: after.answered });
+      setProgress({ number: place.number, total: after.total, answered: after.answered }, result.correct ? 'right' : 'wrong');
       const next = /** @type {HTMLButtonElement} */ (actions.querySelector('[data-action="next"]'));
-      next.addEventListener('click', () => showRound(after, { focus: true }));
+      next.addEventListener('click', async () => {
+        if (busy) return;
+        busy = true;
+        await leave(card);
+        if (!signal.aborted) showRound(after, { focus: true });
+      });
       if (!given) next.focus();
     };
 
@@ -606,5 +617,8 @@ export function show(root, params) {
 
   if (objectiveParam !== null && objective === null) showProblem(`This link doesn't match a learning objective of ${label}.`);
   else void load();
-  return () => controller.abort();
+  return () => {
+    controller.abort();
+    leaveStudyMode();
+  };
 }
