@@ -184,7 +184,7 @@ const config = readConfig({
 const { server, origin, db, aiSettings } = await startServer(config, {
   authClassLimit: 1_000,
   ai: fakeAi,
-  aiSettings: { mbkConsent: true, off: false, dailyBudgetUsd: 1_000 },
+  aiSettings: { mbkConsent: true, off: false, dailyBudgetUsd: 1_000, moduleExercises: true },
 });
 // Notschalter «KI aus» steuerbar: an, solange AI_OFF_FILE besteht (Server und Jobs lesen dasselbe Objekt)
 Object.defineProperty(aiSettings, 'off', { get: () => fs.existsSync(AI_OFF_FILE), enumerable: true, configurable: true });

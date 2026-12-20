@@ -2,7 +2,7 @@
 
 StudyMate ist eine Prüfungstrainer-Website für IT-Lernende. Sie trainiert die ICT-Module nach Modulbaukasten (Pilot: Informatiker/in EFZ am GBC Chur). Ziel ist, dass sie als Website auf **GitHub Pages** läuft.
 
-**Stand heute:** StudyMate ist eine Node.js-Server-App mit Login, SQLite-Datenbank und KI-Aufgaben über die Claude API. GitHub Pages liefert nur statische Dateien aus, deshalb läuft StudyMate öffentlich auf einem eigenen Server: https://trystudymate.ch (Betrieb und neue Version einspielen: `app/docs/BETRIEB.md`). Lokal startet die App so:
+**Stand heute:** StudyMate ist eine Node.js-Server-App mit Login, SQLite-Datenbank, festen Lerninhalten pro Modul und KI-Aufgaben aus eigenen Arbeitsblättern (Claude API). GitHub Pages liefert nur statische Dateien aus, deshalb läuft StudyMate öffentlich auf einem eigenen Server: https://trystudymate.ch (Betrieb und neue Version einspielen: `app/docs/BETRIEB.md`). Lokal startet die App so:
 
 - per Doppelklick auf `studymate.command` (http://127.0.0.1:4100)
 - oder mit `cd app && npm install && node server.js`
@@ -18,7 +18,7 @@ StudyMate baut auf **Lernfluss** auf, einer eingefrorenen lokalen Lernkarten-App
 ├── app/                  StudyMate (Node ≥ 24.15, Vanilla-JS ohne Build, Typen per JSDoc)
 │   ├── server.js         Einstieg des Servers
 │   ├── server/           Backend: Anmeldung, Konten, Module (modules/), Üben (practice/),
-│   │                     KI-Aufgaben (ai/), Arbeitsblätter (sheets/), Datenbank, Sicherung
+│   │                     feste Inhalte (study/), KI (ai/), Arbeitsblätter (sheets/), Datenbank, Sicherung
 │   ├── shared/           Logik für Server und Browser (Lern-Engine, Fortschritt)
 │   ├── public/           Oberfläche: HTML, CSS (Tokens in css/tokens.css), JS-Views
 │   ├── test/             Unit- und API-Tests (node --test); fixtures/ = erfundene Testdaten

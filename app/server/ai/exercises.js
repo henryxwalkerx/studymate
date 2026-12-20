@@ -41,6 +41,7 @@ export const ExerciseOutput = z.object({
  * @property {boolean} off Notschalter «KI aus»
  * @property {boolean} mbkConsent Zustimmung von ICT-Berufsbildung zur KI-Verarbeitung eingetragen
  * @property {number} dailyBudgetUsd
+ * @property {boolean} moduleExercises Modulfragen schreiben erlaubt? (sonst liest die KI nur Arbeitsblätter)
  */
 
 /** Ziel-Schlüssel eines Moduls für Jobs und Protokoll */
@@ -206,7 +207,7 @@ export function exerciseJobHandler(db, settings) {
     const match = /^mv:(\d{3}):(\d+)$/.exec(job.targetKey);
     if (!match) throw new JobFailure('bad_target');
     const [number, version] = [match[1], Number(match[2])];
-    if (!settings.ai || settings.off || settings.dailyBudgetUsd < MIN_DAILY_BUDGET_USD) throw new JobFailure('ai_unavailable');
+    if (!settings.moduleExercises || !settings.ai || settings.off || settings.dailyBudgetUsd < MIN_DAILY_BUDGET_USD) throw new JobFailure('ai_unavailable');
     const ai = settings.ai;
     if (!settings.mbkConsent) throw new JobFailure('needs_consent');
     const module = moduleForPrompt(db, number, version);
@@ -374,7 +375,7 @@ export function logGeneration(db, job, objective, record, started, ended) {
  */
 export function startExercises(db, settings, { number, version, objectives, requestedBy }) {
   const status = exerciseStatus(db, settings, { number, version, objectives });
-  if ((status.state === 'none' || status.state === 'failed') && aiUsable(settings)) {
+  if (settings.moduleExercises && (status.state === 'none' || status.state === 'failed') && aiUsable(settings)) {
     enqueueJob(db, { kind: 'generate', targetKey: moduleTarget(number, version), total: objectives.length, requestedBy });
     return { started: true, status: exerciseStatus(db, settings, { number, version, objectives }) };
   }

@@ -319,4 +319,34 @@ export const MIGRATIONS = [
       CREATE INDEX job_requester ON job (requested_by, kind, created_at);
     `),
   },
+  {
+    version: 9,
+    name: 'Feste Inhalte: schriftliche Aufgaben und Begriffe',
+    up: (db) => db.exec(`
+      -- Schriftliche Aufgaben mit Musterlösung; key_points (JSON): Punkte zum Selbstprüfen
+      CREATE TABLE written_task (
+        id INTEGER PRIMARY KEY,
+        module_number TEXT NOT NULL CHECK (length(module_number) = 3),
+        module_version INTEGER NOT NULL CHECK (module_version >= 1),
+        key TEXT NOT NULL,
+        objective_number INTEGER NOT NULL CHECK (objective_number >= 1),
+        prompt TEXT NOT NULL,
+        model_answer TEXT NOT NULL,
+        key_points TEXT NOT NULL,
+        UNIQUE (module_number, module_version, key)
+      ) STRICT;
+
+      -- Wichtigste Begriffe eines Moduls; abbreviation NULL: keine übliche Abkürzung
+      CREATE TABLE term (
+        id INTEGER PRIMARY KEY,
+        module_number TEXT NOT NULL CHECK (length(module_number) = 3),
+        module_version INTEGER NOT NULL CHECK (module_version >= 1),
+        key TEXT NOT NULL,
+        term TEXT NOT NULL,
+        abbreviation TEXT,
+        explanation TEXT NOT NULL,
+        UNIQUE (module_number, module_version, key)
+      ) STRICT;
+    `),
+  },
 ];

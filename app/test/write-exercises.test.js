@@ -47,6 +47,7 @@ test('Ohne Key oder ohne Zustimmung: Abbruch mit Grund, kein Job', async () => {
   const { env, jobs } = prepare('ohne');
   const noKey = await runTool('write-exercises.js', [], { ...env, STUDYMATE_MBK_AI_CONSENT: 'yes' });
   assert.equal(noKey.code, 1);
+  assert.match(noKey.stderr, /STUDYMATE_AI_MODULE_EXERCISES ist nicht «1»/);
   assert.match(noKey.stderr, /kein ANTHROPIC_API_KEY/);
   const noConsent = await runTool('write-exercises.js', [], { ...env, ANTHROPIC_API_KEY: 'sk-test-nie-benutzt' });
   assert.equal(noConsent.code, 1);
@@ -56,7 +57,7 @@ test('Ohne Key oder ohne Zustimmung: Abbruch mit Grund, kein Job', async () => {
 
 test('Mit Freigabe: Jobs ohne Person für importierte Pilot-Module, zweiter Aufruf zeigt den Stand', async () => {
   const { env, jobs } = prepare('mit');
-  const ready = { ...env, ANTHROPIC_API_KEY: 'sk-test-nie-benutzt', STUDYMATE_MBK_AI_CONSENT: 'yes' };
+  const ready = { ...env, ANTHROPIC_API_KEY: 'sk-test-nie-benutzt', STUDYMATE_MBK_AI_CONSENT: 'yes', STUDYMATE_AI_MODULE_EXERCISES: '1' };
   const first = await runTool('write-exercises.js', [], ready);
   assert.equal(first.code, 0, first.stderr);
   assert.match(first.stdout, /^\+ M901: eingestellt, 0\/3 Handlungsziele, 0 Fragen$/m);

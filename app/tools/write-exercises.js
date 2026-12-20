@@ -20,6 +20,7 @@ const settings = {
   off: config.aiOff,
   mbkConsent: config.mbkAiConsent,
   dailyBudgetUsd: config.aiDailyBudgetUsd,
+  moduleExercises: config.aiModuleExercises,
 };
 
 const catalog = loadCatalog(config.catalogFile);
@@ -35,9 +36,10 @@ if (unknown.length > 0) {
 }
 const modules = [...catalog.values()].filter((entry) => entry.pilot && (wanted.length === 0 || wanted.includes(entry.number)));
 
-if (!aiUsable(settings)) {
+if (!settings.moduleExercises || !aiUsable(settings)) {
   // Ohne Freigabe nichts einstellen, aber ehrlich sagen, woran es liegt
   const reasons = [
+    !settings.moduleExercises && 'STUDYMATE_AI_MODULE_EXERCISES ist nicht «1» (Standard: feste Fragen, keine KI-Kosten)',
     !settings.ai && 'kein ANTHROPIC_API_KEY',
     !settings.mbkConsent && 'STUDYMATE_MBK_AI_CONSENT ist nicht «yes»',
     settings.off && 'Notschalter STUDYMATE_AI_OFF=1',

@@ -14,6 +14,8 @@ import * as practice from './views/practice.js';
 import * as privacy from './views/privacy.js';
 import * as progress from './views/progress.js';
 import * as sheets from './views/sheets.js';
+import * as terms from './views/terms.js';
+import * as written from './views/written.js';
 import * as notFound from './views/not-found.js';
 
 /**
@@ -26,7 +28,7 @@ import * as notFound from './views/not-found.js';
  */
 
 /** @type {Record<string, View>} */
-const VIEWS = { home, login, loginConfirm, loginForgot, loginReset, module, practice, privacy, progress, sheets };
+const VIEWS = { home, login, loginConfirm, loginForgot, loginReset, module, practice, privacy, progress, sheets, terms, written };
 
 /** @type {(() => void) | void} */
 let cleanup;

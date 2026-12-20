@@ -306,8 +306,7 @@ export function show(root, params) {
           <span class="chip chip-source"><span>${question.origin === 'sheet' ? html`from your sheet${question.sheetName ? html` · <bdi>${question.sheetName}</bdi>` : ''}` : 'from the module'}</span></span>
           ${question.isRetry ? html`<span class="chip chip-again">Again</span>` : ''}
           ${question.isReview ? html`<span class="chip chip-review">Review</span>` : ''}
-          ${question.origin === 'dev' && !question.reviewed ? html`<span class="chip">Development test question – not reviewed</span>` : ''}
-          ${question.origin === 'ai' && !question.reviewed ? html`<span class="chip">Written by AI – not reviewed</span>` : ''}
+          ${question.origin !== 'sheet' && !question.reviewed ? html`<span class="chip">Written by AI – not reviewed</span>` : ''}
         </div>
         <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
         <div class="answer-options" role="group" aria-labelledby="question-title">

@@ -1,7 +1,7 @@
 // Modulnummern: Eingabe prüfen und einheitlich darstellen. Läuft im Browser und auf dem Server.
 // In der URL steht nur die Zahl (/module/123), angezeigt wird «M123».
 
-/** @typedef {'overview' | 'practice' | 'files' | 'progress'} ModuleSection */
+/** @typedef {'overview' | 'practice' | 'written' | 'terms' | 'files' | 'progress'} ModuleSection */
 
 /**
  * Liest «M123», «m 123», «123» oder « 0123 » und gibt «123» zurück, sonst null.

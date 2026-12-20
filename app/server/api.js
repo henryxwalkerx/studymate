@@ -15,6 +15,7 @@ import { questionCounts } from './practice/questions.js';
 import { answerRound, findOpenRound, loadRound, roundView, startRound } from './practice/rounds.js';
 import { SHEET_MIME, SheetError, deleteSheet, getSheet, listSheets, receiveSheet } from './sheets/store.js';
 import { aiUsable, exerciseStatus, startExercises } from './ai/exercises.js';
+import { contentCounts, moduleTerms, writtenTasks } from './study/content.js';
 import { enqueueSheet, requeueSheet } from './sheets/process.js';
 import { deleteUser, exportUserData } from './account.js';
 
@@ -30,6 +31,7 @@ const SHEET_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})$/;
 const SHEET_FILE_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/file$/;
 const SHEET_READ_PATH = /^\/api\/sheets\/([A-Za-z0-9_-]{22})\/read$/;
 const EXERCISES_PATH = /^\/api\/modules\/([1-9]\d{2})\/exercises$/;
+const STUDY_PATH = /^\/api\/modules\/([1-9]\d{2})\/study$/;
 const REPORT_PATH = /^\/api\/practice\/rounds\/([A-Za-z0-9_-]{22})\/report$/;
 /** So oft darf eine Person in 24 Stunden Aufgaben schreiben lassen (Quote pro Person) */
 export const EXERCISE_STARTS_PER_DAY = 5;
@@ -286,7 +288,7 @@ export async function handleApi(app, req, res, url) {
         user: user && { isGuest: user.isGuest, email: user.email },
         mailDelivery: app.mailer.delivery,
         // Was dieser Server wirklich kann (die Startseite zeigt nur das an)
-        features: { exercises: aiUsable(app.aiSettings), sheets: aiUsable(app.aiSettings) },
+        features: { exercises: app.aiSettings.moduleExercises && aiUsable(app.aiSettings), sheets: aiUsable(app.aiSettings) },
       });
     }
 
@@ -357,10 +359,29 @@ export async function handleApi(app, req, res, url) {
         progress: user && module && entry ? moduleProgress(app.db, {
           userId: user.id, number, version: entry.version, objectives: module.objectives.map((item) => item.number), examDate,
         }) : null,
-        // KI-Aufgaben (Lookup-Schritt 3): ehrlicher Zustand mit echten Zahlen
-        exercises: module && entry ? exerciseStatus(app.db, app.aiSettings, {
+        // Feste Inhalte (ohne Inhalte): wie viele schriftliche Aufgaben und Begriffe
+        study: module && entry ? contentCounts(app.db, { number, version: entry.version }) : null,
+        // KI-Aufgaben (Lookup-Schritt 3): ehrlicher Zustand mit echten Zahlen; nur, wenn dieser
+        // Server Modulfragen schreiben lässt (STUDYMATE_AI_MODULE_EXERCISES)
+        exercises: app.aiSettings.moduleExercises && module && entry ? exerciseStatus(app.db, app.aiSettings, {
           number, version: entry.version, objectives: module.objectives.map((item) => item.number),
         }) : null,
+      });
+    }
+
+    // Schriftliche Aufgaben und Begriffe eines Moduls: fest gespeichert, ohne KI, für alle lesbar
+    match = STUDY_PATH.exec(url.pathname);
+    if (match) {
+      if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
+      const number = match[1];
+      const { state, entry, module } = lookupModule(app, number);
+      const ready = module && entry ? { number, version: entry.version } : null;
+      return sendJson(res, 200, {
+        number,
+        state,
+        title: module?.title ?? entry?.title ?? null,
+        written: ready ? writtenTasks(app.db, ready) : [],
+        terms: ready ? moduleTerms(app.db, ready) : [],
       });
     }
 
@@ -372,6 +393,7 @@ export async function handleApi(app, req, res, url) {
       const user = await currentUser(app, req, res);
       if (!user) return sendJson(res, 401, { error: 'not_signed_in' });
       if (user.isGuest) return sendJson(res, 403, { error: 'account_required' });
+      if (!app.aiSettings.moduleExercises) return sendJson(res, 409, { error: 'not_offered' });
       const { state, entry, module } = lookupModule(app, match[1]);
       if (state !== 'ready' || !entry || !module) return sendJson(res, 404, { error: 'module_not_ready' });
       const objectives = module.objectives.map((item) => item.number);

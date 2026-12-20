@@ -37,8 +37,8 @@ export function show(root) {
 
       <section class="panel" aria-labelledby="privacy-ai">
         <h2 class="panel-title" id="privacy-ai">AI</h2>
-        <p>To write practice questions, StudyMate can send the official learning objectives of a module and the content of
-          your worksheets (text and images) to the Claude API of Anthropic in the USA. Your email address and your answers
+        <p>To write questions from a worksheet you upload, StudyMate can send its content (text and images) and the official
+          learning objectives of the module to the Claude API of Anthropic in the USA. Your email address and your answers
           are not sent.</p>
         <p class="privacy-ai-state" role="status">Checking whether this server uses the AI…</p>
       </section>
@@ -64,9 +64,9 @@ export function show(root) {
     try {
       const res = await fetch('/api/session', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
       if (!res.ok) throw new Error(`Status ${res.status}`);
-      const session = /** @type {{ mailDelivery?: string, features?: { exercises?: boolean } }} */ (await res.json());
+      const session = /** @type {{ mailDelivery?: string, features?: { exercises?: boolean, sheets?: boolean } }} */ (await res.json());
       mail.hidden = session.mailDelivery !== 'email';
-      state.textContent = session.features?.exercises
+      state.textContent = session.features?.exercises || session.features?.sheets
         ? 'This server uses the AI.'
         : "This server doesn't use the AI at the moment: nothing is sent to Anthropic.";
     } catch {

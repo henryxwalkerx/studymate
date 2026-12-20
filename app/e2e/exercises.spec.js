@@ -307,8 +307,7 @@ test('Ohne KI: «isn\'t set up», kein Job, keine Karten auf der Startseite; Mel
 
   // «Report a problem» gibt es auch bei Entwicklungsfragen (alles ausser Arbeitsblättern)
   await page.goto(`${STUDYMATE_TEST_URL}/module/901/practice?objective=3`);
-  await expect(page.getByText('Development test question – not reviewed')).toBeVisible();
-  await expect(aiChip(page)).toHaveCount(0);
+  await expect(aiChip(page)).toBeVisible();
   await answerRight(page);
   await reportSummary(page).click();
   await page.getByRole('radio', { name: 'Something else' }).check();

@@ -1,0 +1,136 @@
+/* =========================================================
+   StudyMate – feste Inhalte: Auswahl auf dem Dashboard, schriftlicher Teil, Begriffe
+   ========================================================= */
+
+.study-list,
+.written-list,
+.written-points {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.study-link:hover {
+  background: var(--surface-hover);
+}
+
+.study-name {
+  color: var(--primary-text);
+  font-weight: 700;
+}
+
+.study-text {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.term-list {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+}
+
+.term {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.term-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.term-text {
+  margin: 6px 0 0;
+}
+
+.written-list {
+  gap: 0;
+}
+
+.written-task {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.written-title {
+  margin-bottom: 16px;
+  font-size: 1.1rem;
+}
+
+.written-meta {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+/* Zeilenumbrüche aus dem Inhalt (Code, Aufzählungen) bleiben */
+.written-prompt,
+.written-model {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.written-answer {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  margin: 6px 0 12px;
+  resize: vertical;
+}
+
+.written-solution {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.written-subtitle {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.written-model + .written-subtitle {
+  margin-top: 16px;
+}
+
+.written-points {
+  gap: 0;
+}
+
+.written-point {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.written-point input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}

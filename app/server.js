@@ -373,6 +373,7 @@ export async function startServer(config, overrides = {}) {
     off: config.aiOff,
     mbkConsent: config.mbkAiConsent,
     dailyBudgetUsd: config.aiDailyBudgetUsd,
+    moduleExercises: config.aiModuleExercises,
     ...overrides.aiSettings,
   };
   // Reservierungen eines abgestürzten Laufs abschliessen (Kosten bleiben, sicher ist sicher)

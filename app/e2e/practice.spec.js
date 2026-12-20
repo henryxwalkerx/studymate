@@ -116,7 +116,7 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
   const card = page.getByRole('region', { name: /^Question 1 of 4: Testfrage \d+/ });
   await expect(card.getByText('Objective 1', { exact: true })).toBeVisible();
   await expect(card.getByText('from the module')).toBeVisible();
-  await expect(card.getByText('Development test question – not reviewed')).toBeVisible();
+  await expect(card.getByText('Written by AI – not reviewed')).toBeVisible();
   await expect(card.locator('.answer-option')).toHaveCount(4);
 
   // 1: ohne Wahl prüfen → Hinweis; falsch → Erklärung, richtige Antwort in Worten, kommt wieder
@@ -184,7 +184,7 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
     await expect(page.locator('.chip-again')).toHaveText('Again');
     // Wer auf die Überschrift springt, hört die Hinweise mit
     await expect(questionHeading(page)).toBeFocused();
-    await expect(questionHeading(page)).toHaveAccessibleDescription(/Objective 1.*from the module.*Again.*Development test question – not reviewed/);
+    await expect(questionHeading(page)).toHaveAccessibleDescription(/Objective 1.*from the module.*Again.*Written by AI – not reviewed/);
     await answer(page, true);
   }
   const results = page.getByRole('button', { name: 'See results' });

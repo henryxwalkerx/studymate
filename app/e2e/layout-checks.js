@@ -63,7 +63,9 @@ export async function tabThrough(page, maxStops = 30) {
       const [hi, lo] = [luminance(outline), luminance(background)].sort((a, b) => b - a);
       const contrast = (hi + 0.05) / (lo + 0.05);
       const visible = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 && opaque && contrast >= 3;
-      const label = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      // Felder haben keinen eigenen Text: Ihre Beschriftung unterscheidet sie
+      const fieldLabel = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.labels?.[0]?.textContent : '';
+      const label = (el.getAttribute('aria-label') || fieldLabel || el.textContent || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 60);
       // WCAG 2.4.11: Der Browser scrollt zum Fokus; die feste Kopfzeile darf ihn nicht verdecken
       const topbar = document.querySelector('.topbar');
       let obscured = false;

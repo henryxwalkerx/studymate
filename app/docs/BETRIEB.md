@@ -36,9 +36,13 @@ Noch offen: Die Sicherung liegt auf demselben Server, eine verschlüsselte Kopie
 | `npm run reports` / `npm run question:disable -- <id>` | Meldungen ansehen, Fragen sperren |
 | `npm run backup -- <ordner>` / `npm run restore -- <ordner> --yes` | sichern und zurückspielen |
 | `node tools/import-module.js`, `node tools/build-catalog.js` | Module vorbereiten (nur lokal, Inhalte des Modulbaukastens) |
-| `node --env-file-if-exists=var/studymate.env tools/write-exercises.js` | KI-Fragen für alle vorbereiteten Module einstellen, Stand zeigen |
+| `node tools/check-content.js [<nr> …]` | feste Inhalte in `local/inhalte/` prüfen (Multiple Choice, schriftlicher Teil, Begriffe) |
+| `node tools/import-content.js ../local/inhalte` | feste Inhalte in die Datenbank einspielen, beliebig oft wiederholbar |
+| `node --env-file-if-exists=var/studymate.env tools/write-exercises.js` | nur mit `STUDYMATE_AI_MODULE_EXERCISES=1`: KI-Fragen für alle vorbereiteten Module einstellen (kostet API-Guthaben) |
 
 KI (nur mit Key **und** Zustimmung): `ANTHROPIC_API_KEY`, `STUDYMATE_MBK_AI_CONSENT=yes`, `STUDYMATE_AI_DAILY_BUDGET_USD` (Standard 5, mindestens 2; eine Person höchstens die Hälfte), Notschalter `STUDYMATE_AI_OFF=1`. Kosten pro Aufruf stehen in der Tabelle `generation`.
+
+**Feste Inhalte (seit 20. Dezember 2026):** Multiple Choice, schriftlicher Teil und Begriffe aller Module sind einmal geschrieben und liegen in der Datenbank. Ein Modul öffnen und üben ruft keine KI auf und kostet nichts. Die KI liest nur eigene Arbeitsblätter. Das frühere automatische Schreiben von Modulfragen ist aus und lässt sich mit `STUDYMATE_AI_MODULE_EXERCISES=1` einschalten. Die Inhaltsdateien liegen nur in `local/inhalte/` (Bezug zum Modulbaukasten), nicht im Repo. Auf dem Server einspielen: Ordner `fragen/` und `fertig/` hinkopieren, StudyMate anhalten, sichern, `tools/import-content.js` als Benutzer `studymate` ausführen, starten.
 
 ## Anmeldung (seit 13. Dezember 2026)
 

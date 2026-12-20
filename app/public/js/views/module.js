@@ -25,6 +25,7 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {string | null} catalogTitle
  * @property {{ title: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
  * @property {{ total: number, byObjective: Record<string, number> } | null} practice aktive Fragen, insgesamt und pro Handlungsziel
+ * @property {{ written: number, terms: number } | null} study feste Inhalte: schriftliche Aufgaben und Begriffe
  * @property {boolean} canSave
  * @property {boolean} isGuest
  * @property {string | null} examDate
@@ -439,6 +440,29 @@ function statsContent(progress, objectiveCount, progressPath) {
 }
 
 /**
+ * Was es zum Modul gibt: Multiple Choice, schriftlicher Teil, Begriffe. Nur, was wirklich da ist.
+ * @param {ModuleLookup} data
+ */
+function studyPanel(data) {
+  const { written = 0, terms = 0 } = data.study ?? {};
+  if (written + terms === 0) return '';
+  const questions = data.practice?.total ?? 0;
+  /** @param {import('../../../shared/modules.js').ModuleSection} section @param {string} name @param {string} text */
+  const entry = (section, name, text) => html`
+    <li><a class="study-link" href="${modulePath(data.number, section)}"><span class="study-name">${name}</span> <span class="study-text">${text}</span></a></li>`;
+  return html`
+    <section class="panel" aria-labelledby="study-title">
+      <h2 class="panel-title" id="study-title">Study material</h2>
+      <ul class="study-list">
+        ${questions ? entry('practice', 'Multiple choice', `${plural(questions, 'question', 'questions')}, ten per round`) : ''}
+        ${written ? entry('written', 'Written part', `${plural(written, 'question', 'questions')} with model answers`) : ''}
+        ${terms ? entry('terms', 'Key terms', `${plural(terms, 'term', 'terms')} with abbreviations`) : ''}
+      </ul>
+      <p class="module-note">Written by AI. No person has checked this material yet.</p>
+    </section>`;
+}
+
+/**
  * @param {object} options
  * @param {HTMLElement} options.root Seite (Teile werden nach dem Zeichnen darin gesucht)
  * @param {(state: PageState) => void} options.setState
@@ -469,6 +493,8 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
       </div>
       ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
       ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
+
+      ${studyPanel(data)}
 
       ${data.exercises ? html`
         <section class="panel" aria-labelledby="exercises-title">

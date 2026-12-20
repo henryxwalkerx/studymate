@@ -119,7 +119,7 @@ function sheetAi({ objectives = [1, 3], questions, before } = {}) {
  * @param {Partial<import('../server/ai/exercises.js').AiSettings>} [settings]
  * @returns {import('../server/ai/exercises.js').AiSettings}
  */
-const settingsWith = (ai, settings = {}) => ({ ai, off: false, mbkConsent: true, dailyBudgetUsd: 50, ...settings });
+const settingsWith = (ai, settings = {}) => ({ ai, off: false, mbkConsent: true, dailyBudgetUsd: 50, moduleExercises: false, ...settings });
 
 /**
  * Arbeitet alle fälligen Jobs ab wie der Runner im Server.

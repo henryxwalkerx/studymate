@@ -44,7 +44,8 @@ export async function startTestServer({
     random,
     // Ohne Angabe ausdrücklich keine KI: Tests rufen die Claude API nie wirklich auf
     ai: ai ?? null,
-    ...(aiSettings ? { aiSettings } : {}),
+    // Modulfragen per KI sind im Betrieb aus; die Tests dafür schalten sie hier ein
+    aiSettings: { moduleExercises: true, ...aiSettings },
     ...(startJobs === undefined ? {} : { startJobs }),
     mailer: mailer ?? {
       delivery: 'terminal',

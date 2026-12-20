@@ -61,7 +61,7 @@ function setup(ai, overrides = {}, start = '2026-10-30T10:00:00.000Z', extraModu
   saveModule(db, MODULE_901, { sourceFile: 'module-901.js', sourceSha256: 'test' });
   for (const number of extraModules) saveModule(db, { ...MODULE_901, number }, { sourceFile: `module-${number}.js`, sourceSha256: 'test' });
   /** @type {AiSettings} */
-  const settings = { ai, off: false, mbkConsent: true, dailyBudgetUsd: 5, ...overrides };
+  const settings = { ai, off: false, mbkConsent: true, dailyBudgetUsd: 5, moduleExercises: true, ...overrides };
   let time = new Date(start).getTime();
   const now = () => new Date(time);
   const runner = createJobRunner({ db, now, handlers: { generate: exerciseJobHandler(db, settings) } });
@@ -422,7 +422,7 @@ test('Budget 0 heisst «aus»: Zustand «off», kein Start, der Handler scheiter
 
 test('aiUsable: nur mit KI, ohne Notschalter, mit Budget ab MIN_DAILY_BUDGET_USD und mit Zustimmung', () => {
   const ai = fakeAi().ai;
-  const usable = { ai, off: false, mbkConsent: true, dailyBudgetUsd: 5 };
+  const usable = { ai, off: false, mbkConsent: true, dailyBudgetUsd: 5, moduleExercises: true };
   assert.equal(aiUsable(usable), true);
   assert.equal(aiUsable({ ...usable, dailyBudgetUsd: MIN_DAILY_BUDGET_USD }), true);
   // Ein Budget unter einer Reserve liesse nie einen Aufruf zu: gilt als aus

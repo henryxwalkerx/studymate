@@ -27,6 +27,8 @@ const LOOPBACK_HOSTS = ['127.0.0.1', '::1', 'localhost'];
  * @property {boolean} aiOff Notschalter «KI aus» (STUDYMATE_AI_OFF=1)
  * @property {boolean} mbkAiConsent schriftliche Zustimmung von ICT-Berufsbildung zur KI-Verarbeitung
  *   der Modulbeschreibungen liegt vor (STUDYMATE_MBK_AI_CONSENT=yes)
+ * @property {boolean} aiModuleExercises Modulfragen per KI schreiben lassen (STUDYMATE_AI_MODULE_EXERCISES=1);
+ *   Standard aus: Alle Module haben feste Fragen, die KI liest nur eigene Arbeitsblätter
  * @property {number} aiDailyBudgetUsd Tagesbudget für alle KI-Aufrufe (STUDYMATE_AI_DAILY_BUDGET_USD, Standard 5)
  */
 
@@ -129,6 +131,7 @@ export function readConfig(env) {
     aiApiKey: env.ANTHROPIC_API_KEY || undefined,
     aiOff: env.STUDYMATE_AI_OFF === '1',
     mbkAiConsent: env.STUDYMATE_MBK_AI_CONSENT === 'yes',
+    aiModuleExercises: env.STUDYMATE_AI_MODULE_EXERCISES === '1',
     aiDailyBudgetUsd: readBudget(env.STUDYMATE_AI_DAILY_BUDGET_USD),
   };
 }

@@ -179,7 +179,8 @@ test('Server ohne KI-Ersatz: Key, Zustimmung und Budget aus der Umgebung richten
     assert.deepEqual([app.aiSettings.off, app.aiSettings.mbkConsent, app.aiSettings.dailyBudgetUsd], [false, true, 2.5]);
     const address = app.server.address();
     const res = await request(typeof address === 'object' && address ? address.port : 0, 'GET', '/api/session');
-    assert.deepEqual(res.json.features, { exercises: true, sheets: true });
+    // Ohne STUDYMATE_AI_MODULE_EXERCISES=1 liest die KI nur Arbeitsblätter
+    assert.deepEqual(res.json.features, { exercises: false, sheets: true });
     assert.equal(Number(app.db.prepare('SELECT count(*) AS n FROM job').get()?.n), 0);
   } finally {
     await new Promise((resolve) => {
