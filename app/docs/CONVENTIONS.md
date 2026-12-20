@@ -15,9 +15,9 @@
 
 ## Aussehen
 
-- Schwarz-Weiss (seit 20. Dezember 2026) auf allen Seiten ausser der Startseite, hell und dunkel mit Umschalter. Farbe tragen nur richtig, falsch und Hinweise. Die Werte stehen in `tokens.css` unter `body:not(.jack-page)`. Schrift Kanit, falls installiert, sonst Systemschrift.
+- Schwarz-Weiss (seit 20. Dezember 2026) auf allen Seiten, hell und dunkel mit Umschalter. Farbe tragen nur richtig, falsch, Hinweise und die Lernserie, auf der Startseite dazu Jack selbst. Die Werte stehen in `tokens.css`. Schrift Kanit, falls installiert, sonst Systemschrift.
 - Lernseiten (`study-top.js`, `study-motion.js`, `flashcards.js`) orientieren sich in Aufbau und Bewegung an Quizlet, mit eigenem Code und ohne dessen Logo, Bilder oder Schrift: Kopf mit Lernmodus, Stand und Kreuz statt der Kopfzeile der Website, ein Klick gibt die Antwort ab, Karten drehen sich um und fliegen beim Sortieren weg. Auch diese Bewegung entfällt bei «Bewegung reduzieren».
-- Die Startseite (`views/home.js`, `css/home.css`) behält den Jack-Look: immer dunkel, Lila/Magenta-Akzente, mit den festen `--jack-*`-Tokens. Bewegung steht in `js/motion.js` und entfällt bei «Bewegung reduzieren».
+- Die Startseite (`views/home.js`, `css/home.css`) ist immer dunkel, mit weissen Knöpfen und grauen Flächen aus den festen `--jack-*`-Tokens. Bewegung steht in `js/motion.js` und entfällt bei «Bewegung reduzieren».
 - Jack (`public/img/jack.webp`) ist eine erfundene, mit KI (Kittl) erzeugte Figur, keine echte Person. Die Deko-Bilder sind eigene SVGs. Keine fremden Bilder einbinden oder verlinken.
 - Farben nur als Tokens in `public/css/tokens.css`, nie als Hex-Wert in anderen Dateien.
 - Bausteine (Klassen) stehen in `public/css/base.css`: `.btn` mit `-primary`/`-secondary`/`-ghost`/`-danger` (endgültige Aktionen wie Gastdaten löschen)/`-lg`, `.input`, `.chip`, `.page`, `.display-title`, `.lead`, `.visually-hidden`.

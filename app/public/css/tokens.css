@@ -1,31 +1,31 @@
 /* =========================================================
-   StudyMate – Design-Tokens im Jack-Look (Hell/Dunkel)
-   Dunkel: Palette von Jack (fast schwarz, kühles Hellgrau, Lila/Magenta).
-   Hell: dieselben Akzente auf hellem Grund. --border-control: Rahmen von
-   Bedienelementen mit mindestens 3:1. --jack-*: fester Look der Startseite.
+   StudyMate – Design-Tokens in Schwarz-Weiss (Hell/Dunkel), für alle Seiten.
+   Farbe tragen nur richtig, falsch, Hinweise und die Lernserie.
+   --border-control: Rahmen von Bedienelementen mit mindestens 3:1.
+   --jack-*: fester, immer dunkler Look der Startseite.
    Farben nur hier, nie als Hex-Wert in anderen Dateien.
    ========================================================= */
 
 :root {
   color-scheme: light;
-  --bg: #f4f5f7;
+  --bg: #f6f6f7;
   --surface: #ffffff;
-  --surface-2: #eceef2;
-  --surface-hover: #f0f1f5;
-  --topbar: rgba(255, 255, 255, 0.86);
-  --text: #2a2d33;
-  --text-strong: #0c0c0c;
-  --muted: #5a616d;
-  --border: #dcdfe5;
-  --border-strong: #b9bec8;
+  --surface-2: #ececee;
+  --surface-hover: #f1f1f3;
+  --topbar: rgba(255, 255, 255, 0.9);
+  --text: #2b2b2e;
+  --text-strong: #0a0a0a;
+  --muted: #5c5c63;
+  --border: #e0e0e3;
+  --border-strong: #b8b8bd;
   /* Rahmen von Feldern und Bedienelementen: ≥ 3:1 auf bg, surface und surface-2 */
-  --border-control: #7c8390;
-  --primary: #7621b0;
-  --primary-hover: #5f1a8f;
-  --primary-soft: #f3e6fb;
-  --primary-text: #6a1d9f;
+  --border-control: #7d7d84;
+  --primary: #0f0f10;
+  --primary-hover: #38383c;
+  --primary-soft: #e9e9ec;
+  --primary-text: #0a0a0a;
   --on-primary: #ffffff;
-  --focus: #7621b0;
+  --focus: #0a0a0a;
   --success: #12a370;
   --success-soft: #e2f6ee;
   --success-text: #08734f;
@@ -44,127 +44,37 @@
   --radius: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
-  --radius-btn: 10px;
-  --radius-btn-lg: 12px;
+  --radius-btn: 999px;
+  --radius-btn-lg: 999px;
   --font: "Kanit", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Kanit", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --topbar-height: 64px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* Jack-Look (Startseite): fest, unabhängig von Hell/Dunkel */
-  --jack-bg: #0c0c0c;
-  --jack-ink: #d7e2ea;
+  /* Startseite: fest, unabhängig von Hell/Dunkel */
+  --jack-bg: #0a0a0a;
+  --jack-ink: #dcdce0;
   --jack-paper: #ffffff;
-  --jack-paper-ink: #0c0c0c;
-  --jack-paper-muted: rgba(12, 12, 12, 0.72);
-  --jack-line: rgba(12, 12, 12, 0.15);
-  --jack-ink-soft: rgba(215, 226, 234, 0.1);
-  --jack-heading: linear-gradient(180deg, #646973 0%, #bbccd7 100%);
-  --jack-cta: linear-gradient(123deg, #18011f 7%, #b600a8 37%, #7621b0 72%, #be4c00 100%);
-  --jack-cta-shadow: 0 4px 4px rgba(181, 1, 167, 0.25), 4px 4px 12px #7721b1 inset;
-  --jack-panel-1: linear-gradient(140deg, #2a0640 0%, #7621b0 60%, #b600a8 100%);
-  --jack-panel-2: linear-gradient(160deg, #18011f 0%, #b600a8 55%, #be4c00 100%);
-  --jack-panel-3: linear-gradient(200deg, #be4c00 0%, #7621b0 55%, #18011f 100%);
-  --jack-tile: linear-gradient(150deg, #1b1b20 0%, #111113 100%);
-  --jack-tile-border: rgba(215, 226, 234, 0.14);
-  --jack-focus: #e6a6ff;
-  /* Fokus in der Kopfzeile der Startseite: ≥ 3:1 auf heller Kopfzeile und auf Jack-Dunkel */
-  --jack-focus-mid: #b04ee0;
+  --jack-paper-ink: #0a0a0a;
+  --jack-paper-muted: rgba(10, 10, 10, 0.72);
+  --jack-line: rgba(10, 10, 10, 0.15);
+  --jack-ink-soft: rgba(220, 220, 224, 0.1);
+  --jack-heading: linear-gradient(180deg, #77777e 0%, #f2f2f4 100%);
+  --jack-cta-hover: #d6d6da;
+  /* Flächen der Karten und Kacheln: zwei dunkle (helle Schrift), eine helle (dunkle Schrift) */
+  --jack-panel-1: linear-gradient(140deg, #1c1c1e 0%, #3a3a3e 100%);
+  --jack-panel-2: linear-gradient(160deg, #2a2a2d 0%, #5a5a60 100%);
+  --jack-panel-3: linear-gradient(200deg, #ffffff 0%, #c9c9ce 100%);
+  --jack-tile: linear-gradient(150deg, #1c1c1e 0%, #121213 100%);
+  --jack-tile-border: rgba(220, 220, 224, 0.16);
+  --jack-focus: #ffffff;
+  /* Fokus in der Kopfzeile der Startseite: ≥ 3:1 auf heller Kopfzeile und auf dunklem Grund */
+  --jack-focus-mid: #7d7d84;
+  --jack-danger: #ffa496;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0c0c0c;
-    --surface: #17171a;
-    --surface-2: #111113;
-    --surface-hover: #24242a;
-    --topbar: rgba(12, 12, 12, 0.86);
-    --text: #d7e2ea;
-    --text-strong: #ffffff;
-    --muted: #9aa5b1;
-    --border: #2b2d33;
-    --border-strong: #41444c;
-    --border-control: #727a88;
-    --primary: #8a22c4;
-    --primary-hover: #7621b0;
-    --primary-soft: rgba(182, 0, 168, 0.22);
-    --primary-text: #e6a6ff;
-    --on-primary: #ffffff;
-    --focus: #e6a6ff;
-    --success: #23c18a;
-    --success-soft: rgba(35, 193, 138, 0.16);
-    --success-text: #6ee2b6;
-    --danger: #ff6f5b;
-    --danger-soft: rgba(255, 111, 91, 0.16);
-    --danger-text: #ffa496;
-    --amber: #ffb547;
-    --amber-soft: rgba(255, 181, 71, 0.16);
-    --amber-text: #ffd08a;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
-    --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.4);
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0c0c0c;
-  --surface: #17171a;
-  --surface-2: #111113;
-  --surface-hover: #24242a;
-  --topbar: rgba(12, 12, 12, 0.86);
-  --text: #d7e2ea;
-  --text-strong: #ffffff;
-  --muted: #9aa5b1;
-  --border: #2b2d33;
-  --border-strong: #41444c;
-  --border-control: #727a88;
-  --primary: #8a22c4;
-  --primary-hover: #7621b0;
-  --primary-soft: rgba(182, 0, 168, 0.22);
-  --primary-text: #e6a6ff;
-  --on-primary: #ffffff;
-  --focus: #e6a6ff;
-  --success: #23c18a;
-  --success-soft: rgba(35, 193, 138, 0.16);
-  --success-text: #6ee2b6;
-  --danger: #ff6f5b;
-  --danger-soft: rgba(255, 111, 91, 0.16);
-  --danger-text: #ffa496;
-  --amber: #ffb547;
-  --amber-soft: rgba(255, 181, 71, 0.16);
-  --amber-text: #ffd08a;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
-  --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.4);
-}
-
-/* ---------- Schwarz-Weiss: alle Seiten ausser der Startseite ----------
-   Die Startseite (body.jack-page) behält Lila und Magenta. Farbe tragen hier nur noch richtig,
-   falsch und Hinweise. */
-
-body:not(.jack-page) {
-  --bg: #f6f6f7;
-  --surface: #ffffff;
-  --surface-2: #ececee;
-  --surface-hover: #f1f1f3;
-  --topbar: rgba(255, 255, 255, 0.9);
-  --text: #2b2b2e;
-  --text-strong: #0a0a0a;
-  --muted: #5c5c63;
-  --border: #e0e0e3;
-  --border-strong: #b8b8bd;
-  --border-control: #7d7d84;
-  --primary: #0f0f10;
-  --primary-hover: #38383c;
-  --primary-soft: #e9e9ec;
-  --primary-text: #0a0a0a;
-  --on-primary: #ffffff;
-  --focus: #0a0a0a;
-  --radius-btn: 999px;
-  --radius-btn-lg: 999px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) body:not(.jack-page) {
     --bg: #0a0a0a;
     --surface: #1c1c1e;
     --surface-2: #2a2a2d;
@@ -182,10 +92,22 @@ body:not(.jack-page) {
     --primary-text: #ffffff;
     --on-primary: #0a0a0a;
     --focus: #ffffff;
+    --success: #23c18a;
+    --success-soft: rgba(35, 193, 138, 0.16);
+    --success-text: #6ee2b6;
+    --danger: #ff6f5b;
+    --danger-soft: rgba(255, 111, 91, 0.16);
+    --danger-text: #ffa496;
+    --amber: #ffb547;
+    --amber-soft: rgba(255, 181, 71, 0.16);
+    --amber-text: #ffd08a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.4);
   }
 }
 
-:root[data-theme="dark"] body:not(.jack-page) {
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0a0a0a;
   --surface: #1c1c1e;
   --surface-2: #2a2a2d;
@@ -203,4 +125,15 @@ body:not(.jack-page) {
   --primary-text: #ffffff;
   --on-primary: #0a0a0a;
   --focus: #ffffff;
+  --success: #23c18a;
+  --success-soft: rgba(35, 193, 138, 0.16);
+  --success-text: #6ee2b6;
+  --danger: #ff6f5b;
+  --danger-soft: rgba(255, 111, 91, 0.16);
+  --danger-text: #ffa496;
+  --amber: #ffb547;
+  --amber-soft: rgba(255, 181, 71, 0.16);
+  --amber-text: #ffd08a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.4);
 }

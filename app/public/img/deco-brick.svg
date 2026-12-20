@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
   <defs>
-    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9a5a"/><stop offset="1" stop-color="#BE4C00"/></linearGradient>
-    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BE4C00"/><stop offset="1" stop-color="#7a2f00"/></linearGradient>
-    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a3d00"/><stop offset="1" stop-color="#4d1d00"/></linearGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ababab"/><stop offset="1" stop-color="#5f5f5f"/></linearGradient>
+    <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5f5f5f"/><stop offset="1" stop-color="#3c3c3c"/></linearGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c4c4c"/><stop offset="1" stop-color="#252525"/></linearGradient>
   </defs>
   <path d="M100 60 L180 100 L100 140 L20 100 Z" fill="url(#t)"/>
   <path d="M20 100 L100 140 L100 180 L20 140 Z" fill="url(#l)"/>
   <path d="M180 100 L100 140 L100 180 L180 140 Z" fill="url(#r)"/>
-  <g fill="#ffb37a">
+  <g fill="#bfbfbf">
     <ellipse cx="72" cy="94" rx="16" ry="8"/><ellipse cx="128" cy="94" rx="16" ry="8"/>
     <ellipse cx="100" cy="80" rx="16" ry="8"/><ellipse cx="100" cy="108" rx="16" ry="8"/>
   </g>
-  <g fill="#BE4C00">
+  <g fill="#5f5f5f">
     <rect x="56" y="84" width="32" height="10"/><rect x="112" y="84" width="32" height="10"/>
     <rect x="84" y="70" width="32" height="10"/><rect x="84" y="98" width="32" height="10"/>
   </g>
-  <g fill="#ffd2b0">
+  <g fill="#d9d9d9">
     <ellipse cx="72" cy="84" rx="16" ry="8"/><ellipse cx="128" cy="84" rx="16" ry="8"/>
     <ellipse cx="100" cy="70" rx="16" ry="8"/><ellipse cx="100" cy="98" rx="16" ry="8"/>
   </g>

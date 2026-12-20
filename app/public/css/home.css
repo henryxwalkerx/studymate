@@ -1,6 +1,6 @@
 /* =========================================================
-   StudyMate – Startseite im Jack-Look (immer dunkel, Abschnitt
-   «What I do» weiss). Mobile first ab 320 px.
+   StudyMate – Startseite mit Jack in Schwarz-Weiss (immer dunkel,
+   Abschnitt «What I do» weiss). Farbig ist nur Jack selbst. Mobile first ab 320 px.
    ========================================================= */
 
 /* Startseite: Seitenhintergrund (auch unter der Fusszeile) immer im Jack-Dunkel, in Hell und Dunkel.
@@ -78,11 +78,8 @@ body.jack-page .site-footer .text-link {
   padding: 12px 32px;
   border: 0;
   border-radius: 999px;
-  outline: 2px solid var(--jack-paper);
-  outline-offset: -3px;
-  background: var(--jack-cta);
-  box-shadow: var(--jack-cta-shadow);
-  color: var(--jack-paper);
+  background: var(--jack-paper);
+  color: var(--jack-paper-ink);
   font-family: var(--font-display);
   font-size: 0.75rem;
   font-weight: 500;
@@ -90,19 +87,18 @@ body.jack-page .site-footer .text-link {
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.2s var(--ease), filter 0.2s;
+  transition: transform 0.2s var(--ease), background-color 0.2s;
 }
 
 .jack-cta:hover {
-  filter: brightness(1.12);
+  background: var(--jack-cta-hover);
   transform: translateY(-2px);
 }
 
-/* Fokus: zusätzlich zum weissen Innenrand ein Ring aussen */
+/* Fokus: Ring mit Abstand, damit er sich vom weissen Knopf abhebt */
 .jack-cta:focus-visible {
-  outline: 2px solid var(--jack-paper);
-  outline-offset: -3px;
-  box-shadow: var(--jack-cta-shadow), 0 0 0 3px var(--jack-bg), 0 0 0 6px var(--jack-focus);
+  outline: 3px solid var(--jack-focus);
+  outline-offset: 3px;
 }
 
 .jack-ghost {
@@ -178,6 +174,8 @@ body.jack-page .site-footer .text-link {
   line-height: 1;
   text-transform: uppercase;
   white-space: nowrap;
+  /* Die Regel für «Bewegung reduzieren» (base.css) verzögert sonst die Schriftgrösse, und fitText misst falsch */
+  transition: none !important;
 }
 
 .jack-portrait {
@@ -312,7 +310,7 @@ body.jack-page .site-footer .text-link {
 }
 
 .jack .search-error {
-  color: var(--jack-focus);
+  color: var(--jack-danger);
   text-align: center;
 }
 
@@ -649,6 +647,7 @@ body.jack-page .site-footer .text-link {
 
 .stack-panel-3 {
   background: var(--jack-panel-3);
+  color: var(--jack-paper-ink);
 }
 
 .stack-panel-small {
