@@ -30,6 +30,8 @@ import { STAGE_MASTERED } from '../../shared/practice-engine.js';
  * @property {number} correct
  * @property {number | null} accuracy Anteil richtiger in Prozent, abgerundet; null ohne Antworten
  * @property {number} streak Tage in Folge, über alle Module
+ * @property {boolean} streakToday heute schon geantwortet? (sonst reisst die Serie um Mitternacht)
+ * @property {Array<{ day: string, active: boolean | null }>} streakWeek Tage mit Antworten, Mo–So, über alle Module; künftige null
  * @property {Array<{ day: string, count: number | null }>} week Antworten im Modul pro Tag, Mo–So
  * @property {ObjectiveProgress[]} objectives
  * @property {number} overall Overall progress in Prozent
@@ -52,12 +54,12 @@ import { STAGE_MASTERED } from '../../shared/practice-engine.js';
 export function moduleProgress(db, { userId, number, version, objectives, examDate, now = new Date() }) {
   const today = zurichDay(now);
 
-  // Aktive Fragen mit Stand und Erstellungszeit (wie questionCounts: nur Deutsch, nicht zurückgezogen,
+  // Aktive Fragen mit Stand und Erstellungszeit (wie questionCounts: nicht zurückgezogen,
   // geteilte und die eigenen aus Arbeitsblättern)
   const questions = db.prepare(`
     SELECT q.id, q.source_key, q.objective_number, q.created_at, s.stage
     FROM question q LEFT JOIN question_state s ON s.question_id = q.id AND s.user_id = ?
-    WHERE q.module_number = ? AND q.module_version = ? AND q.language = 'de' AND q.retired_at IS NULL
+    WHERE q.module_number = ? AND q.module_version = ? AND q.retired_at IS NULL
       AND (q.owner_user_id IS NULL OR q.owner_user_id = ?)
   `).all(userId, number, version, userId);
   // Ältere Fassungen geänderter Fragen: saveQuestions zieht sie zurück und hängt «#<id>» an den
@@ -149,6 +151,8 @@ export function moduleProgress(db, { userId, number, version, objectives, examDa
     correct,
     accuracy: answered > 0 ? percentDown(correct, answered) : null,
     streak: streakDays(days, today),
+    streakToday: days.has(today),
+    streakWeek: weekOf(today, (day) => (days.has(day) ? 1 : 0)).map(({ day, count }) => ({ day, active: count === null ? null : count > 0 })),
     week: weekOf(today, (day) => perDay.get(day) ?? 0),
     objectives: objectiveList,
     overall,

@@ -342,8 +342,11 @@ test('Frischer Gast: leerer Zustand auf Dashboard und Fortschrittsseite, «See p
   // Ohne Antworten keine erfundene Trefferquote: Strich, für Screenreader in Worten
   await expect(stat(summary, 'Answered correctly')).toContainText('–');
   await expect(stat(summary, 'Answered correctly').locator('.visually-hidden')).toHaveText(': no answers yet');
-  await expect(stat(summary, 'Days in a row').locator('.stat-value')).toHaveText('0');
-  await expect(stat(summary, 'Days in a row').locator('.stat-note')).toHaveText('All modules');
+  const streak = page.getByRole('group', { name: 'Learning streak' });
+  await expect(streak.locator('.streak-title')).toHaveText('No streak yet');
+  await expect(streak).toContainText('Answer a question today to light your first flame.');
+  await expect(streak.locator('.streak-day')).toHaveCount(7);
+  await expect(streak.locator('.is-lit')).toHaveCount(0);
   await expect(stat(summary, 'Test readiness').getByRole('link', { name: 'Set your test date' })).toHaveAttribute('href', '/module/901#exam-date');
 
   // Woche: Montag bis Sonntag, bis heute 0, danach leer; pro Tag ein Satz für Screenreader
@@ -400,9 +403,14 @@ test('Nach gespielten Runden: Dashboard und Fortschrittsseite zeigen dieselben Z
   await expectSameNumbers(page, EXPECTED_20, { daysLeft: 12, isoDate: examDate }, 'See progress');
 
   // Tage in Folge und Woche
-  const summary = summaryStats(page);
-  await expect(stat(summary, 'Days in a row').locator('.stat-value')).toHaveText('2');
   const sinceMonday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const streak = page.getByRole('group', { name: 'Learning streak' });
+  await expect(streak.locator('.streak-title')).toHaveText('2-day streak');
+  await expect(streak).toContainText("You've practised today.");
+  await expect(streak.locator('.streak-flame')).toHaveClass(/is-lit/);
+  // Heute und gestern brennen; am Montag liegt gestern in der letzten Woche
+  await expect(streak.locator('.streak-day.is-lit')).toHaveCount(sinceMonday === 0 ? 1 : 2);
+  await expect(streak.locator('.streak-day.is-today')).toContainText('practised');
   const counts = page.getByRole('region', { name: 'This week' }).locator('.week-count');
   await expect(counts).toHaveText(WEEKDAYS.map((_, index) => {
     if (index > sinceMonday) return '';
@@ -805,7 +813,7 @@ test('Rundenende: «See my progress» führt zur Fortschrittsseite mit den Zahle
   const stats = summaryStats(page);
   await expect(stat(stats, 'Questions answered').locator('.stat-value')).toHaveText('4');
   await expect(stat(stats, 'Answered correctly').locator('.stat-value')).toHaveText('100%');
-  await expect(stat(stats, 'Days in a row').locator('.stat-value')).toHaveText('1');
+  await expect(page.locator('.streak-title')).toHaveText('1-day streak');
   const mastery = page.getByRole('region', { name: 'Mastery by topic' });
   await expect(mastery.locator('.status-chip')).toHaveText(['Not started', 'In progress', 'Not started']);
   await expect(page.getByText("You haven't answered any questions")).toHaveCount(0);

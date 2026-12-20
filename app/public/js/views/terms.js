@@ -21,10 +21,10 @@ export function show(root, params) {
         <div class="deck"></div>
         <section class="term-section" aria-labelledby="terms-title">
           <h2 class="section-title" id="terms-title">Terms in this module (${terms.length})</h2>
-          <p class="study-note">Written by AI. No person has checked them yet. How you sort the cards stays on this page and isn't saved.</p>
-          <dl class="term-list" lang="de">
+          <p class="study-note">How you sort the cards stays on this page and isn't saved.</p>
+          <dl class="term-list">
             ${terms.map((item) => html`
-              <div class="term">
+              <div class="term" lang="${item.language}">
                 <dt class="term-name">${item.abbreviation ? html`<span class="chip term-short">${item.abbreviation}</span> ` : ''}<span>${item.term}</span></dt>
                 <dd class="term-text">${item.explanation}</dd>
               </div>`)}

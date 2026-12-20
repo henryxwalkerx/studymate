@@ -21,7 +21,8 @@ const OPTION_INDEXES = [0, 1, 2, 3];
 /**
  * @typedef {object} ObjectiveRef
  * @property {number} number
- * @property {string | null} text Wortlaut des Handlungsziels (Deutsch)
+ * @property {string | null} text Wortlaut des Handlungsziels (englisch, wo es eine Übersetzung gibt)
+ * @property {'de' | 'en'} language Sprache von text
  */
 
 /**
@@ -29,6 +30,7 @@ const OPTION_INDEXES = [0, 1, 2, 3];
  * @property {number} position
  * @property {boolean} isRetry Wiederholung am Rundenende
  * @property {boolean} isReview gemeisterte Frage, die zur Auffrischung wiederkommt
+ * @property {'de' | 'en'} language Sprache von Frage, Optionen, Tipp und Erklärung
  * @property {string} prompt
  * @property {string[]} options in angezeigter Reihenfolge
  * @property {string | null} hint
@@ -74,13 +76,13 @@ const OPTION_INDEXES = [0, 1, 2, 3];
  * @param {DatabaseSync} db
  * @param {string} number
  * @param {number} version
- * @returns {Map<number, string>}
+ * @returns {Map<number, { text: string, language: 'de' | 'en' }>}
  */
 function objectiveTexts(db, number, version) {
   return new Map(db.prepare(`
-    SELECT o.number, o.text FROM objective o JOIN module_version m ON m.id = o.module_version_id
+    SELECT o.number, coalesce(o.text_en, o.text) AS text, o.text_en IS NOT NULL AS translated FROM objective o JOIN module_version m ON m.id = o.module_version_id
     WHERE m.number = ? AND m.version = ? AND m.language = 'de'
-  `).all(number, version).map((row) => [Number(row.number), String(row.text)]));
+  `).all(number, version).map((row) => [Number(row.number), { text: String(row.text), language: row.translated ? 'en' : 'de' }]));
 }
 
 /**
@@ -97,7 +99,7 @@ export function loadRound(db, userId, roundId) {
 
 /**
  * @param {Row} item Zeile aus round_item mit den Spalten der Frage
- * @param {Map<number, string>} texts
+ * @param {ReturnType<typeof objectiveTexts>} texts
  * @returns {OpenQuestion}
  */
 function openQuestion(item, texts) {
@@ -107,10 +109,11 @@ function openQuestion(item, texts) {
     position: Number(item.position),
     isRetry: item.is_retry === 1,
     isReview: item.is_review === 1,
+    language: question.language,
     prompt: question.prompt,
     options: order.map((index) => question.options[index]),
     hint: question.hint,
-    objective: { number: question.objective, text: texts.get(question.objective) ?? null },
+    objective: { number: question.objective, ...(texts.get(question.objective) ?? { text: null, language: 'en' }) },
     origin: question.source,
     sheetName: item.sheet_name === null || item.sheet_name === undefined ? null : String(item.sheet_name),
     reviewed: question.reviewed,
@@ -154,7 +157,7 @@ export function roundView(db, round) {
 /**
  * @param {Row} item Zeile aus round_item mit den Spalten der Frage
  * @param {Row} answer Zeile aus answer
- * @param {Map<number, string>} texts
+ * @param {ReturnType<typeof objectiveTexts>} texts
  * @returns {AnswerResult}
  */
 function answerResult(item, answer, texts) {

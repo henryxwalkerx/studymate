@@ -22,7 +22,7 @@ const unique = (items, pick) => new Set(items.map(pick)).size === items.length;
 export const ContentSchema = z.strictObject({
   module: z.string().regex(/^[1-9]\d{2}$/),
   version: z.number().int().min(1),
-  language: z.literal('de'),
+  language: z.enum(['de', 'en']),
   written: z.array(z.strictObject({
     key,
     objective: z.number().int().min(1),
@@ -41,6 +41,16 @@ export const ContentSchema = z.strictObject({
 });
 
 /** @typedef {z.infer<typeof ContentSchema>} Content */
+
+/** Englische Fassung von Titel und Handlungszielen einer Modulbeschreibung (die offizielle ist deutsch) */
+export const TranslationSchema = z.strictObject({
+  module: z.string().regex(/^[1-9]\d{2}$/),
+  version: z.number().int().min(1),
+  title: text(200),
+  objectives: z.array(z.strictObject({ number: z.number().int().min(1), text: text(1500) })).min(1),
+});
+
+/** @typedef {z.infer<typeof TranslationSchema>} Translation */
 
 /**
  * Speichert die festen Inhalte einer Modulfassung und ersetzt dabei die bisherigen.
@@ -61,25 +71,51 @@ export function saveContent(db, data) {
     throw new Error(`Handlungsziel fehlt in M${content.module}: ${unknown.map((task) => `${task.key} → ${task.objective}`).join(', ')}`);
   }
   const insertTask = db.prepare(`
-    INSERT INTO written_task (module_number, module_version, key, objective_number, prompt, model_answer, key_points)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    INSERT INTO written_task (module_number, module_version, language, key, objective_number, prompt, model_answer, key_points)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertTerm = db.prepare(`
-    INSERT INTO term (module_number, module_version, key, term, abbreviation, explanation) VALUES (?, ?, ?, ?, ?, ?)`);
+    INSERT INTO term (module_number, module_version, language, key, term, abbreviation, explanation) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   db.exec('BEGIN');
   try {
     for (const table of ['written_task', 'term']) {
       db.prepare(`DELETE FROM ${table} WHERE module_number = ? AND module_version = ?`).run(content.module, content.version);
     }
     for (const task of content.written) {
-      insertTask.run(content.module, content.version, task.key, task.objective, task.prompt, task.modelAnswer, JSON.stringify(task.keyPoints));
+      insertTask.run(content.module, content.version, content.language, task.key, task.objective, task.prompt, task.modelAnswer, JSON.stringify(task.keyPoints));
     }
-    for (const item of content.terms) insertTerm.run(content.module, content.version, item.key, item.term, item.abbreviation, item.explanation);
+    for (const item of content.terms) insertTerm.run(content.module, content.version, content.language, item.key, item.term, item.abbreviation, item.explanation);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
   return { written: content.written.length, terms: content.terms.length };
+}
+
+/**
+ * Speichert die englische Fassung von Titel und Handlungszielen. Die deutsche bleibt gespeichert. Ein
+ * neuer Import der Beschreibung (tools/import-module.js) löscht die Übersetzung, dann erneut einspielen.
+ * @param {DatabaseSync} db
+ * @param {unknown} data
+ */
+export function saveTranslation(db, data) {
+  const { module, version, title, objectives } = TranslationSchema.parse(data);
+  const row = db.prepare("SELECT id FROM module_version WHERE number = ? AND version = ? AND language = 'de'").get(module, version);
+  if (!row) throw new Error(`M${module} Version ${version} ist nicht importiert.`);
+  const numbers = db.prepare('SELECT number FROM objective WHERE module_version_id = ? ORDER BY number').all(row.id).map((item) => Number(item.number));
+  if (JSON.stringify(numbers) !== JSON.stringify(objectives.map((item) => item.number))) {
+    throw new Error(`M${module}: Die Übersetzung hat andere Handlungsziele als die Beschreibung.`);
+  }
+  const update = db.prepare('UPDATE objective SET text_en = ? WHERE module_version_id = ? AND number = ?');
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE module_version SET title_en = ? WHERE id = ?').run(title, row.id);
+    for (const item of objectives) update.run(item.text, row.id, item.number);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 /**
@@ -104,6 +140,7 @@ export function writtenTasks(db, { number, version }) {
   return db.prepare('SELECT * FROM written_task WHERE module_number = ? AND module_version = ? ORDER BY objective_number, id')
     .all(number, version).map((row) => ({
       key: String(row.key),
+      language: String(row.language),
       objective: Number(row.objective_number),
       prompt: String(row.prompt),
       modelAnswer: String(row.model_answer),
@@ -112,7 +149,7 @@ export function writtenTasks(db, { number, version }) {
 }
 
 /**
- * Begriffe, alphabetisch (Umlaute wie im Deutschen).
+ * Begriffe, alphabetisch.
  * @param {DatabaseSync} db
  * @param {{ number: string, version: number }} module
  */
@@ -120,9 +157,10 @@ export function moduleTerms(db, { number, version }) {
   return db.prepare('SELECT * FROM term WHERE module_number = ? AND module_version = ?').all(number, version)
     .map((row) => ({
       key: String(row.key),
+      language: String(row.language),
       term: String(row.term),
       abbreviation: row.abbreviation === null ? null : String(row.abbreviation),
       explanation: String(row.explanation),
     }))
-    .sort((a, b) => a.term.localeCompare(b.term, 'de-CH', { sensitivity: 'base' }));
+    .sort((a, b) => a.term.localeCompare(b.term, 'en', { sensitivity: 'base' }));
 }

@@ -7,7 +7,7 @@ import { html, renderHtml } from './html.js';
 import { icons } from './icons.js';
 import { flip, flyOut, slideIn } from './study-motion.js';
 
-/** @typedef {{ key: string, term: string, abbreviation: string | null, explanation: string }} Term */
+/** @typedef {{ key: string, term: string, language: string, abbreviation: string | null, explanation: string }} Term */
 
 /** @template T @param {T[]} items @returns {T[]} neue, gemischte Liste */
 function shuffled(items) {
@@ -50,7 +50,7 @@ export function mountFlashcards(root, terms, { sort, signal, onPlace }) {
         <div class="flashcard-stage">
           <button class="flashcard" type="button">
             <span class="flashcard-side"></span>
-            <span class="flashcard-text" lang="de"></span>
+            <span class="flashcard-text"></span>
             <span class="flashcard-keys" aria-hidden="true"><b>Shortcut</b> <span class="flashcard-tip"></span></span>
           </button>
         </div>
@@ -81,6 +81,7 @@ export function mountFlashcards(root, terms, { sort, signal, onPlace }) {
     if (!card || !text) return;
     const item = cards[index];
     card.classList.toggle('is-flipped', flipped);
+    text.lang = item.language;
     text.classList.toggle('is-long', flipped && item.explanation.length > 160);
     const side = /** @type {HTMLElement} */ (find('.flashcard-side'));
     side.textContent = flipped ? 'Explanation' : 'Term';
@@ -92,7 +93,7 @@ export function mountFlashcards(root, terms, { sort, signal, onPlace }) {
     // Der Fokus bleibt auf der Karte: Ohne Ansage merkt ein Screenreader den Wechsel nicht überall
     if (announce) {
       renderHtml(/** @type {HTMLElement} */ (find('.flashcard-status')),
-        html`${side.textContent}: <span lang="de">${flipped ? item.explanation : [item.abbreviation, item.term].filter(Boolean).join(', ')}</span>`);
+        html`${side.textContent}: <span lang="${item.language}">${flipped ? item.explanation : [item.abbreviation, item.term].filter(Boolean).join(', ')}</span>`);
     }
   };
 

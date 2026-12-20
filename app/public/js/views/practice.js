@@ -11,6 +11,7 @@ import { createAnswerSender } from '../answer-sender.js';
 import { html, renderHtml } from '../html.js';
 import { icons } from '../icons.js';
 import { showNotice } from '../notice.js';
+import { streakPanel } from '../progress-parts.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
 import { leave } from '../study-motion.js';
 import { enterStudyMode, modeMenu } from '../study-top.js';
@@ -28,10 +29,11 @@ const LETTER_KEYS = ['A', 'B', 'C', 'D'];
  * @property {number} position
  * @property {boolean} isRetry
  * @property {boolean} isReview
+ * @property {'de' | 'en'} language
  * @property {string} prompt
  * @property {string[]} options
  * @property {string | null} hint
- * @property {{ number: number, text: string | null }} objective
+ * @property {{ number: number, text: string | null, language: 'de' | 'en' }} objective
  * @property {'dev' | 'ai' | 'sheet'} origin
  * @property {string | null} [sheetName] Dateiname des Arbeitsblatts
  * @property {boolean} reviewed
@@ -303,6 +305,7 @@ export function show(root, params) {
             ${summary.objectives.map((item) => html`
               <li><span class="summary-objective">Objective ${item.number}:</span> ${item.correct} of ${item.answered} right</li>`)}
           </ul>` : ''}
+        <div class="streak-slot streak-slot-new"></div>
         <div class="practice-actions">
           <button class="btn btn-primary" type="button" data-action="again">Practise again</button>
           <a class="btn btn-secondary" href="${modulePath(number, 'progress')}">See my progress</a>
@@ -311,6 +314,19 @@ export function show(root, params) {
       </section>
     `, { focus: true });
     body.querySelector('[data-action="again"]')?.addEventListener('click', () => void load({ focus: true }));
+    void showStreak(/** @type {HTMLElement} */ (body.querySelector('.streak-slot')));
+  };
+
+  /** Lernserie am Rundenende; ohne Antwort des Servers bleibt der Platz leer. @param {HTMLElement} slot */
+  const showStreak = async (slot) => {
+    try {
+      const res = await fetch(`/api/modules/${number}`, { cache: 'no-store', credentials: 'same-origin', signal });
+      if (!res.ok) return;
+      const { progress: standing } = /** @type {import('./module.js').ModuleLookup} */ (await res.json());
+      if (standing && standing.streak > 0) renderHtml(slot, streakPanel(standing));
+    } catch {
+      // Die Zusammenfassung steht schon da
+    }
   };
 
   /**
@@ -331,13 +347,13 @@ export function show(root, params) {
           ${question.isReview ? html`<span class="chip chip-review">Review</span>` : ''}
           ${question.origin !== 'sheet' && !question.reviewed ? html`<span class="chip">Written by AI – not reviewed</span>` : ''}
         </div>
-        <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="de">${question.prompt}</span></h2>
+        <h2 class="question-title" id="question-title" tabindex="-1" aria-describedby="question-tags" data-focus><span class="visually-hidden">Question ${place.number} of ${place.total}: </span><span lang="${question.language}">${question.prompt}</span></h2>
         <div class="answer-prompt" aria-live="polite"><p>Choose the right answer</p></div>
         <div class="answer-options" role="group" aria-labelledby="question-title">
           ${question.options.map((option, index) => html`
             <button class="answer-option" type="button" aria-pressed="false">
               <span class="answer-mark"><span class="answer-number">${NUMBERS[index]}</span></span>
-              <span class="answer-text" lang="de">${option}</span>
+              <span class="answer-text" lang="${question.language}">${option}</span>
               <span class="visually-hidden answer-result"></span>
             </button>`)}
         </div>
@@ -375,7 +391,7 @@ export function show(root, params) {
       const open = hintButton.getAttribute('aria-expanded') === 'true';
       hintButton.setAttribute('aria-expanded', String(!open));
       if (open) hintArea.replaceChildren();
-      else renderHtml(hintArea, html`<p class="hint-box"><b>Hint:</b> <span lang="de">${question.hint}</span></p>`);
+      else renderHtml(hintArea, html`<p class="hint-box"><b>Hint:</b> <span lang="${question.language}">${question.hint}</span></p>`);
     });
 
     // Nur in der Gruppe der Optionen: Einzelne Tasten anderswo (z. B. von der Spracheingabe
@@ -452,9 +468,9 @@ export function show(root, params) {
       renderHtml(prompt, html`<p class="feedback-title ${result.correct ? 'is-right' : result.dontKnow ? '' : 'is-wrong'}">${result.correct ? 'Correct.' : result.dontKnow ? 'Here is the answer.' : 'Not quite - here is why.'}</p>`);
       renderHtml(feedback, html`
         <div class="feedback-box ${result.correct ? 'feedback-correct' : result.dontKnow ? '' : 'feedback-wrong'}">
-          ${result.correct ? '' : html`<p class="visually-hidden">The right answer is ${correctNumber}, <span lang="de">${result.options[result.correctChoice]}</span>.</p>`}
-          <p class="feedback-text" lang="de">${result.explanation}</p>
-          <p class="feedback-objective">Learning objective ${result.objective.number}${result.objective.text ? html`: <span lang="de">${result.objective.text}</span>` : ''}</p>
+          ${result.correct ? '' : html`<p class="visually-hidden">The right answer is ${correctNumber}, <span lang="${question.language}">${result.options[result.correctChoice]}</span>.</p>`}
+          <p class="feedback-text" lang="${question.language}">${result.explanation}</p>
+          <p class="feedback-objective">Learning objective ${result.objective.number}${result.objective.text ? html`: <span lang="${result.objective.language}">${result.objective.text}</span>` : ''}</p>
           ${result.repeatsLater ? html`<p class="feedback-note">This question comes back at the end of the round.</p>` : ''}
         </div>
       `);

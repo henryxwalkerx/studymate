@@ -1,4 +1,4 @@
-// Modul-Dashboard: offizielle Handlungsziele im Originalwortlaut (Deutsch), Fortschritt (mit Konto
+// Modul-Dashboard: Handlungsziele (übersetzt, wo es eine englische Fassung gibt), Fortschritt (mit Konto
 // oder als Gast), Prüfungsdatum und Quelle. Solange das Laden dauert, steht «Looking up M123» da;
 // künstliche Wartezeiten gibt es nicht. Üben bietet die Seite nur an, wo es Fragen gibt (fürs ganze
 // Modul und pro Handlungsziel). «Scan a worksheet» führt zu den Arbeitsblättern (nur mit Konto).
@@ -10,7 +10,7 @@ import { moduleLabel, modulePath } from '../../../shared/modules.js';
 import { mountFlashcards } from '../flashcards.js';
 import { html, renderHtml } from '../html.js';
 import { showNotice } from '../notice.js';
-import { bar, formatDay, inDays, objectiveStanding, plural, testDateLink } from '../progress-parts.js';
+import { bar, formatDay, inDays, objectiveStanding, plural, streakPanel, testDateLink } from '../progress-parts.js';
 import { continueAsGuest, describeSession, guestErrorText } from '../session.js';
 import { MODES } from '../study-top.js';
 
@@ -25,7 +25,7 @@ const LOADING_TEXT = 'Looking up the official module description…';
  * @property {'ready' | 'not_prepared' | 'not_in_pilot' | 'unknown' | 'no_catalog'} state
  * @property {string | null} officialUrl
  * @property {string | null} catalogTitle
- * @property {{ title: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
+ * @property {{ title: string, language: string, versionLabel: string, published: string | null, objectives: Array<{ number: number, text: string }> } | null} module
  * @property {{ total: number, byObjective: Record<string, number> } | null} practice aktive Fragen, insgesamt und pro Handlungsziel
  * @property {{ written: number, terms: number } | null} study feste Inhalte: schriftliche Aufgaben und Begriffe
  * @property {boolean} canSave
@@ -125,7 +125,7 @@ export function formatDate(isoDate) {
  * @param {string} label z. B. M123
  * @param {string | null} titleText
  */
-const headingText = (label, titleText) => (titleText ? html`${label} - <span lang="de">${titleText}</span>` : html`${label}`);
+const headingText = (label, titleText, language = 'de') => (titleText ? html`${label} - <span lang="${language}">${titleText}</span>` : html`${label}`);
 
 /**
  * @param {string | null} url
@@ -461,7 +461,6 @@ function studyPanel(data) {
         ${terms ? entry('terms', 'Key terms', `${plural(terms, 'term', 'terms')} with abbreviations`) : ''}
       </ul>
       ${terms ? html`<div class="deck" role="group" aria-label="Flashcards"></div>` : ''}
-      <p class="study-note">Written by AI. No person has checked this material yet.</p>
     </section>`;
 }
 
@@ -507,7 +506,7 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
   // Vom Server zusammen mit dem Modul: stimmt auch, wenn der Anmeldestatus im Browser noch lädt
   const isGuest = data.isGuest;
   setState({
-    heading: headingText(label, module.title),
+    heading: headingText(label, module.title, module.language),
     body: html`
       <p class="module-meta">${count} learning ${count === 1 ? 'objective' : 'objectives'} · Version ${module.versionLabel}</p>
       <div class="module-actions">
@@ -516,6 +515,8 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
         <a class="btn btn-secondary btn-lg" href="${modulePath(data.number, 'files')}">Scan a worksheet</a>
       </div>
       ${data.practice?.total ? '' : html`<p class="module-note">There are no practice questions for ${label} yet.</p>`}
+      ${progress ? html`<div class="streak-slot">${streakPanel(progress)}</div>` : ''}
+
       ${studyPanel(data)}
 
       ${progress ? html`<section class="module-stats" aria-labelledby="stats-title">${statsContent(progress, count, modulePath(data.number, 'progress'))}</section>` : ''}
@@ -528,7 +529,7 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
 
       <section class="panel" aria-labelledby="objectives-title">
         <h2 class="panel-title" id="objectives-title">Learning objectives</h2>
-        <ol class="objective-list" lang="de">
+        <ol class="objective-list" lang="${module.language}">
           ${module.objectives.map((objective) => html`
             <li class="objective"><span class="objective-number" aria-hidden="true">${objective.number}</span><div class="objective-body">
               <span>${objective.text}</span>
@@ -566,7 +567,7 @@ function showDashboard({ root, setState, data, label, signal, focusDate, reload 
       </section>
 
       <p class="source-note">
-        Official module description from the Modulbaukasten of ICT-Berufsbildung Schweiz, version ${module.versionLabel}${module.published ? html`, dated ${module.published}` : ''}.
+        ${module.language === 'en' ? 'Title and learning objectives are translated; the official version is in German. ' : ''}Official module description from the Modulbaukasten of ICT-Berufsbildung Schweiz, version ${module.versionLabel}${module.published ? html`, dated ${module.published}` : ''}.
         StudyMate is an unofficial learning aid.
       </p>
       ${data.officialUrl ? html`<p class="source-link">${officialLink(data.officialUrl, 'View the official description')}</p>` : ''}

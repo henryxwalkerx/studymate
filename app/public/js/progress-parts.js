@@ -5,6 +5,7 @@
 // Breiten über SVG-Attribute: style="width:…" verbietet die Content-Security-Policy.
 import { READINESS_ANSWERS, percentDown } from '../../shared/progress.js';
 import { html } from './html.js';
+import { flame } from './icons.js';
 
 /**
  * Wie ModuleProgress in server/practice/progress.js
@@ -14,6 +15,8 @@ import { html } from './html.js';
  * @property {number} correct
  * @property {number | null} accuracy
  * @property {number} streak
+ * @property {boolean} streakToday
+ * @property {Array<{ day: string, active: boolean | null }>} streakWeek
  * @property {Array<{ day: string, count: number | null }>} week
  * @property {ObjectiveProgress[]} objectives
  * @property {number} overall
@@ -62,6 +65,37 @@ export function formatDay(isoDate) {
 export function bar(percent, tone = 'primary') {
   const width = Math.max(0, Math.min(100, percent));
   return html`<svg class="bar bar-${tone}" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="bar-track" width="100" height="8"></rect><rect class="bar-fill" width="${width}" height="8"></rect></svg>`;
+}
+
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Die Flamme wächst mit der Serie: ab 1, 3, 7 und 14 Tagen */
+export const flameLevel = (/** @type {number} */ streak) => [1, 3, 7, 14].filter((from) => streak >= from).length;
+
+/**
+ * Lernserie: grosse Flamme mit den Tagen in Folge, daneben eine Flamme pro Tag dieser Woche. Es
+ * zählen Tage mit mindestens einer beantworteten Frage, über alle Module.
+ * @param {Progress} progress
+ */
+export function streakPanel({ streak, streakToday, streakWeek, today }) {
+  const note = streakToday
+    ? "You've practised today. Come back tomorrow to keep it going."
+    : streak > 0 ? 'Answer a question today to keep your streak.' : 'Answer a question today to light your first flame.';
+  return html`
+    <div class="streak" role="group" aria-label="Learning streak">
+      <span class="streak-flame flame-level-${flameLevel(streak)}${streakToday ? ' is-lit' : ''}">${flame}</span>
+      <div class="streak-words">
+        <p class="streak-title">${streak > 0 ? `${streak}-day streak` : 'No streak yet'}</p>
+        <p class="streak-note">${note}</p>
+      </div>
+      <ol class="streak-week">
+        ${streakWeek.map(({ day, active }, index) => html`
+          <li class="streak-day${active ? ' is-lit' : ''}${day === today ? ' is-today' : ''}">
+            ${flame}<span class="streak-day-name" aria-hidden="true">${DAY_NAMES[index].slice(0, 2)}</span>
+            <span class="visually-hidden">${DAY_NAMES[index]}: ${active === null ? 'still to come' : active ? 'practised' : day === today ? 'not yet' : 'no practice'}</span>
+          </li>`)}
+      </ol>
+    </div>`;
 }
 
 /**

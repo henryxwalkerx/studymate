@@ -117,7 +117,7 @@ test('Gültige Antworten: ein Aufruf pro Handlungsziel, je 8 Fragen gespeichert 
   assert.equal(rows.length, 24);
   assert.deepEqual(rows.map((row) => row.source_key), [1, 2, 3].flatMap((o) => Array.from({ length: 8 }, (_, i) => `ai:901-2:o${o}:q${i + 1}`)));
   for (const row of rows) {
-    assert.deepEqual([row.source, row.reviewed, row.module_number, row.module_version, row.language, row.retired_at], ['ai', 0, '901', 2, 'de', null]);
+    assert.deepEqual([row.source, row.reviewed, row.module_number, row.module_version, row.language, row.retired_at], ['ai', 0, '901', 2, 'en', null]);
   }
   const expected = aiQuestions(2);
   const stored = t.questions(2).map((row) => ({
@@ -477,7 +477,7 @@ test('Protokoll: je Aufruf Modell, effort, Prompt-Version, Tokens und Kosten in 
   const rows = t.generations().map((row) => ({ ...row }));
   const jobId = t.job()?.id;
   const shared = { job_id: jobId, kind: 'generate', target_key: TARGET, effort: 'medium', prompt_version: PROMPT_VERSION, created_at: t.now().toISOString() };
-  assert.equal(PROMPT_VERSION, 'exercises-1');
+  assert.equal(PROMPT_VERSION, 'exercises-2');
   const [ok, refused, fallback] = rows;
   assert.deepEqual({ ...ok, id: 0, cost_usd_est: 0, duration_ms: 0 }, {
     ...shared, id: 0, objective_number: 1, model: 'claude-opus-5-5', input_tokens: 1200, output_tokens: 900, cache_read_tokens: 3000,
@@ -632,7 +632,7 @@ test('Systemtext: feste Regeln zuerst, dann das Modul als Daten mit allen Handlu
   const moduleStart = system.indexOf('Module M901 – Testmodul Serverdienste einrichten (version 2.0)');
   assert.ok(moduleStart > dataLine, 'das Modul steht nach dem Hinweis');
   assert.match(system, /^You write multiple-choice practice questions/);
-  assert.match(system, /German as used in Switzerland/);
+  assert.match(system, /Write in clear, simple British English/);
   assert.match(system, /Exactly four options, exactly one correct/);
   const moduleText = system.slice(moduleStart);
   assert.equal(moduleText, [

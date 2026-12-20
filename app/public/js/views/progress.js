@@ -8,7 +8,7 @@ import { READINESS_ANSWERS } from '../../../shared/progress.js';
 import { html, renderHtml } from '../html.js';
 import { unavailableMessage } from './module.js';
 import {
-  daysLeftText, formatDay, objectiveStanding, plural, readinessFormula, readinessMissing, testDateLink,
+  daysLeftText, formatDay, objectiveStanding, plural, readinessFormula, readinessMissing, streakPanel, testDateLink,
 } from '../progress-parts.js';
 
 export const title = 'Progress';
@@ -56,7 +56,7 @@ export function show(root, params) {
       const data = /** @type {ModuleLookup} */ (await res.json());
       status.textContent = '';
       const titleText = data.module?.title ?? data.catalogTitle;
-      if (titleText) renderHtml(lead, html`Where you stand in ${label} - <span lang="de">${titleText}</span>.`);
+      if (titleText) renderHtml(lead, html`Where you stand in ${label} - <span lang="${data.module?.language ?? 'de'}">${titleText}</span>.`);
       if (data.state !== 'ready' || !data.module) {
         renderHtml(body, html`
           <p>${unavailableMessage(data.state, label)}</p>
@@ -117,7 +117,6 @@ function showProgress(body, data, progress, label) {
             : html`<span class="stat-value">${progress.accuracy}%</span><span class="stat-label">Answered correctly</span>
               <span class="stat-note">${progress.correct} of ${progress.answered}</span>`}
         </li>
-        <li class="stat"><span class="stat-value">${progress.streak}</span><span class="stat-label">Days in a row</span><span class="stat-note">All modules</span></li>
         <li class="stat stat-test">
           <span class="stat-label">Test readiness</span>
           ${readiness.state === 'ready'
@@ -126,6 +125,8 @@ function showProgress(body, data, progress, label) {
         </li>
       </ul>
     </section>
+
+    <div class="streak-slot">${streakPanel(progress)}</div>
 
     <div class="progress-grid">
       <section class="panel" aria-labelledby="week-title">
@@ -144,7 +145,7 @@ function showProgress(body, data, progress, label) {
       <h2 class="panel-title" id="mastery-title">Mastery by topic</h2>
       <p class="panel-note">Overall progress ${progress.overall}% · ${progress.topicsMastered} of ${plural(count, 'topic', 'topics')} mastered.
         Practise the weakest ones first.</p>
-      <ol class="objective-list" lang="de">
+      <ol class="objective-list" lang="${module.language}">
         ${progress.objectives.map((item) => html`
           <li class="objective"><span class="objective-number" aria-hidden="true">${item.number}</span><div class="objective-body">
             <span><span class="visually-hidden" lang="en">Objective ${item.number}: </span>${texts.get(item.number) ?? ''}</span>

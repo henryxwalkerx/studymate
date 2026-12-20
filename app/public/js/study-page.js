@@ -10,8 +10,9 @@ import { unavailableMessage } from './views/module.js';
  * @typedef {object} StudyContent
  * @property {import('./views/module.js').ModuleLookup['state']} state
  * @property {string | null} title
- * @property {Array<{ key: string, objective: number, prompt: string, modelAnswer: string, keyPoints: string[] }>} written
- * @property {Array<{ key: string, term: string, abbreviation: string | null, explanation: string }>} terms
+ * @property {string} titleLanguage
+ * @property {Array<{ key: string, language: string, objective: number, prompt: string, modelAnswer: string, keyPoints: string[] }>} written
+ * @property {Array<{ key: string, language: string, term: string, abbreviation: string | null, explanation: string }>} terms
  */
 
 /**
@@ -80,7 +81,7 @@ export function showStudyPage(root, number, { mode, heading, missing, count, dra
       if (!res.ok) throw new Error(`Status ${res.status}`);
       const content = /** @type {StudyContent} */ (await res.json());
       status.textContent = '';
-      if (content.title) renderHtml(lead, html`${label} - <span lang="de">${content.title}</span>`);
+      if (content.title) renderHtml(lead, html`${label} - <span lang="${content.titleLanguage}">${content.title}</span>`);
       if (content.state !== 'ready') renderHtml(body, html`<p>${unavailableMessage(content.state, label)}</p>`);
       else if (count(content) === 0) renderHtml(body, html`<p>${missing} ${label} yet.</p>`);
       else draw(body, content, { counter, progress, signal });

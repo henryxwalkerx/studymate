@@ -42,7 +42,8 @@ export function saveModule(db, module, { sourceFile, sourceSha256, importedAt = 
  * @property {string} number
  * @property {number} version
  * @property {string} versionLabel
- * @property {string} language
+ * @property {string} language Sprache der offiziellen Beschreibung
+ * @property {'de' | 'en'} textLanguage Sprache von title und objectives: Englisch, wo es eine Übersetzung gibt
  * @property {string} title
  * @property {string} competence
  * @property {string | null} published
@@ -60,18 +61,20 @@ export function saveModule(db, module, { sourceFile, sourceSha256, importedAt = 
  */
 export function getModule(db, number, version, language = 'de') {
   const row = /** @type {Record<string, any> | undefined} */ (db.prepare(`
-    SELECT id, number, version, version_label, language, title, competence, published, imported_at
+    SELECT id, number, version, version_label, language, coalesce(title_en, title) AS title, title_en IS NOT NULL AS translated,
+      competence, published, imported_at
     FROM module_version WHERE number = ? AND version = ? AND language = ?
   `).get(number, version, language));
   if (!row) return null;
   const objectives = /** @type {Array<{ number: number, text: string }>} */ (db.prepare(
-    'SELECT number, text FROM objective WHERE module_version_id = ? ORDER BY number',
+    'SELECT number, coalesce(text_en, text) AS text FROM objective WHERE module_version_id = ? ORDER BY number',
   ).all(row.id));
   return {
     number: row.number,
     version: row.version,
     versionLabel: row.version_label,
     language: row.language,
+    textLanguage: row.translated ? 'en' : 'de',
     title: row.title,
     competence: row.competence,
     published: row.published,

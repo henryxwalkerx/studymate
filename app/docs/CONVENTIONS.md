@@ -6,6 +6,8 @@
 
 - Kommentare auf Deutsch, Code und Namen auf Englisch.
 - Oberfläche auf Englisch. Texte aus dem Prototyp (`~/studymate/prototype/studymate.html`) werden wörtlich übernommen, ausser ein Satz würde in der echten App etwas Falsches behaupten.
+- Auch die Lerninhalte sind englisch: feste Inhalte, Modultitel, Handlungsziele und neue KI-Aufgaben. Die offizielle deutsche Beschreibung bleibt in der Datenbank (`title`, `text`); angezeigt wird `title_en` bzw. `text_en`, wo es sie gibt. Die Sprache steht bei jedem Text in der API (`language`) und kommt als `lang` ins HTML.
+- Lernserie (Flammen): Es zählen Tage (Zürich) mit mindestens einer beantworteten Multiple-Choice-Frage, über alle Module. Begriffe und schriftlicher Teil zählen nicht, weil sie nichts speichern.
 - Die Oberfläche zeigt nichts, was die App nicht wirklich tut, auch nicht in Zwischenständen:
   - Sätze und Karten erscheinen erst mit ihrer Funktion.
   - Navigationspunkte erscheinen erst, wenn ihr Ziel funktioniert.

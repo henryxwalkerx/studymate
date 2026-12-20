@@ -233,7 +233,7 @@ export function show(root, params) {
       }
       if (!data.canSave || data.isGuest) {
         status.textContent = '';
-        renderHtml(lead, html`Worksheets for ${label} - <span lang="de">${titleText}</span>.`);
+        renderHtml(lead, html`Worksheets for ${label} - <span lang="${data.module?.language ?? 'de'}">${titleText}</span>.`);
         renderHtml(body, html`
           <p>${data.isGuest
             ? 'Uploading worksheets needs an account, so your files stay with you. As a guest you can practise, but not upload.'
@@ -248,7 +248,7 @@ export function show(root, params) {
       if (!listRes.ok) throw new Error(`Status ${listRes.status}`);
       const { sheets, version, reading } = /** @type {{ sheets: Sheet[], version: number, reading: boolean }} */ (await listRes.json());
       status.textContent = '';
-      renderHtml(lead, html`Upload worksheets for ${label} - <span lang="de">${titleText}</span>. Only you can see them.`);
+      renderHtml(lead, html`Upload worksheets for ${label} - <span lang="${data.module?.language ?? 'de'}">${titleText}</span>. Only you can see them.`);
       showUploader({ body, status, alert, number, label, sheets, version, reading: Boolean(reading), signal });
     } catch (error) {
       if (signal.aborted) return;

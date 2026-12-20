@@ -3,6 +3,7 @@
 //   quelle/mNNN-vV.json   Handlungsziele der Modulfassung
 //   fragen/mNNN-vV.json   Multiple Choice (QuestionSetSchema)
 //   fertig/mNNN-vV.json   schriftlicher Teil und Begriffe (ContentSchema)
+// Die englische Fassung in en/ prüft tools/check-translation.js.
 //
 // Aufruf: node tools/check-content.js [<modulnummer> …]   (ohne Angabe: alle Module)
 import fs from 'node:fs';

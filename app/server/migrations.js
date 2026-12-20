@@ -349,4 +349,15 @@ export const MIGRATIONS = [
       ) STRICT;
     `),
   },
+  {
+    version: 10,
+    name: 'Englische Fassung von Titeln, Handlungszielen und festen Inhalten',
+    up: (db) => db.exec(`
+      -- Die offizielle Beschreibung bleibt deutsch gespeichert; angezeigt wird die englische, wo es sie gibt
+      ALTER TABLE module_version ADD COLUMN title_en TEXT;
+      ALTER TABLE objective ADD COLUMN text_en TEXT;
+      ALTER TABLE written_task ADD COLUMN language TEXT NOT NULL DEFAULT 'de' CHECK (language IN ('de', 'en'));
+      ALTER TABLE term ADD COLUMN language TEXT NOT NULL DEFAULT 'de' CHECK (language IN ('de', 'en'));
+    `),
+  },
 ];

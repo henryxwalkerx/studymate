@@ -309,6 +309,8 @@ function expectedNumbers(protocol, test) {
  */
 function assertOnlyToday(progress, answeredToday) {
   assert.equal(progress.streak, answeredToday > 0 ? 1 : 0, 'Tage in Folge');
+  assert.equal(progress.streakToday, answeredToday > 0);
+  assert.deepEqual(progress.streakWeek.filter((/** @type {any} */ entry) => entry.active).map((/** @type {any} */ entry) => entry.day), answeredToday > 0 ? [progress.today] : []);
   assert.deepEqual(progress.week, weekByHand(progress.today, answeredToday));
 }
 
@@ -335,6 +337,8 @@ test('Frischer Gast: alles 0, accuracy null, alle Handlungsziele not_started, ke
     correct: 0,
     accuracy: null,
     streak: 0,
+    streakToday: false,
+    streakWeek: weekByHand(progress.today, 0).map((/** @type {any} */ { day, count }) => ({ day, active: count === null ? null : false })),
     week: weekByHand(progress.today, 0),
     objectives: [row(1, 4, 0, 0, 0, 'not_started'), row(2, 4, 0, 0, 0, 'not_started'), row(3, 4, 0, 0, 0, 'not_started')],
     overall: 0,
@@ -635,6 +639,12 @@ test('Tage in Folge mit fester Uhr: über alle Module, Zürcher Mitternacht, ohn
   assert.equal(progressAt('streak-user', '2026-10-28T12:00:00.000Z').streak, 2, 'am 28.: heute (904) und gestern, der 26. fehlt');
   assert.equal(progressAt('streak-user', '2026-10-26T12:00:00.000Z').streak, 1, 'am 26.: nur gestern, der Umstellungstag');
   assert.equal(progressAt('streak-other', '2026-10-30T10:00:00.000Z').streak, 1);
+  // Flammen der Woche (Mo 26.10. bis So 1.11.): Tage aus allen Modulen, künftige null
+  const friday = progressAt('streak-user', '2026-10-30T10:00:00.000Z');
+  assert.equal(friday.streakToday, false);
+  assert.deepEqual(friday.streakWeek.map((entry) => entry.active), [false, true, true, true, false, null, null]);
+  assert.equal(friday.streakWeek[0].day, '2026-10-26');
+  assert.equal(progressAt('streak-user', '2026-10-28T12:00:00.000Z').streakToday, true, 'nur in 904 geantwortet, zählt auch');
   assert.equal(progressAt('streak-user', '2026-10-30T10:00:00.000Z').answered, 3, 'Antworten in 904 zählen nur für die Tage in Folge');
 });
 

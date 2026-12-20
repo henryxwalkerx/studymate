@@ -307,6 +307,11 @@
   font-weight: 800;
 }
 
+/* Fortschrittsseite: zwei Kennzahlen nebeneinander, darunter die Prüfungsbereitschaft */
+.progress-stats .stat-test {
+  grid-column: 1 / -1;
+}
+
 .readiness-formula {
   margin-top: 16px;
   color: var(--muted);
@@ -318,6 +323,14 @@
   .stat-list,
   .module-stats .stat-list {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .progress-stats .stat-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .progress-stats .stat-test {
+    grid-column: auto;
   }
 
   .module-stats .stat {
@@ -341,5 +354,155 @@
 @media (min-width: 900px) {
   .progress-grid {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+/* ---------- Lernserie ---------- */
+
+.streak-slot:not(:empty) {
+  margin-top: 24px;
+}
+
+.streak {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: center;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Am Rundenende liegt sie schon in einer Karte */
+.streak-slot-new .streak {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.flame {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Aus: graue Flamme. An: farbig; dazu sagt es immer auch der Text */
+.flame-outer {
+  fill: var(--border-strong);
+}
+
+.flame-core {
+  fill: var(--surface);
+}
+
+.is-lit .flame-outer {
+  fill: var(--flame);
+}
+
+.is-lit .flame-core {
+  fill: var(--flame-core);
+}
+
+/* Die Flamme wächst mit der Serie (ab 1, 3, 7 und 14 Tagen) */
+.streak-flame {
+  width: 36px;
+  height: 36px;
+  justify-self: center;
+  transform-origin: 50% 100%;
+}
+
+.flame-level-2 {
+  width: 44px;
+  height: 44px;
+}
+
+.flame-level-3 {
+  width: 54px;
+  height: 54px;
+}
+
+.flame-level-4 {
+  width: 64px;
+  height: 64px;
+}
+
+.streak-flame.is-lit {
+  animation: flame-flicker 1.8s ease-in-out infinite;
+}
+
+.streak-slot-new .streak-flame.is-lit {
+  animation: flame-light 0.6s var(--ease), flame-flicker 1.8s 0.6s ease-in-out infinite;
+}
+
+@keyframes flame-light {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes flame-flicker {
+  50% {
+    transform: scale(1.04, 0.95) rotate(-1.5deg);
+  }
+}
+
+.streak-title {
+  color: var(--text-strong);
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.streak-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.streak-week {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.streak-day {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.streak-day .flame {
+  width: 24px;
+  height: 24px;
+}
+
+.streak-day.is-today {
+  color: var(--text-strong);
+  font-weight: 800;
+}
+
+@media (min-width: 720px) {
+  .streak {
+    grid-template-columns: 64px minmax(0, 1fr) 300px;
+    padding: 16px 24px;
+  }
+
+  .streak-week {
+    grid-column: auto;
   }
 }

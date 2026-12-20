@@ -426,7 +426,7 @@ function countPolls(page) {
  */
 async function shownQuestion(page) {
   const chips = (await page.locator('.question-tags .chip').allTextContents()).map((text) => text.trim().replace(/\s+/g, ' '));
-  const prompt = (await page.locator('.question-title [lang="de"]').textContent()) ?? '';
+  const prompt = (await page.locator('.question-title [lang]').textContent()) ?? '';
   return { chips, prompt };
 }
 
@@ -1091,9 +1091,9 @@ test('Blatt gelöscht, während seine Frage offen ist (anderer Tab): Die Seite b
   await page.getByRole('button', { name: RIGHT }).click();
   // Es geht ohne die gelöschte Frage weiter (mit einer Frage des Moduls oder, war sie die letzte
   // offene, mit dem Ende der Runde), ohne falsche Begründung
-  const nextQuestion = page.locator('.question-title [lang="de"]', { hasText: /^KI-Frage / });
+  const nextQuestion = page.locator('.question-title [lang]', { hasText: /^KI-Frage / });
   await expect(nextQuestion.or(page.getByRole('region', { name: 'Round complete' }))).toBeVisible();
-  await expect(page.locator('.question-title [lang="de"]', { hasText: /^Blatt-Frage / })).toHaveCount(0);
+  await expect(page.locator('.question-title [lang]', { hasText: /^Blatt-Frage / })).toHaveCount(0);
   // Meldungen erscheinen kurz verzögert (public/js/notice.js): etwas warten, dann prüfen
   await page.waitForTimeout(500);
   await page.screenshot({ path: screenshotPath('sheets-ai', `${testInfo.project.name}-deleted-while-open.png`), fullPage: true });

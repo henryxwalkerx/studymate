@@ -276,7 +276,7 @@ test('Ablauf: received → reading → matching → writing → ready mit Fortsc
     assert.equal(question.owner_user_id, 'user-a');
     assert.equal(question.sheet_id, sheet.id);
     assert.equal(question.retired_at, null);
-    assert.deepEqual([question.module_number, question.module_version, question.language], ['901', 2, 'de']);
+    assert.deepEqual([question.module_number, question.module_version, question.language], ['901', 2, 'en']);
     assert.ok([1, 3].includes(Number(question.objective_number)));
   }
   assert.deepEqual(questions.map((question) => question.source_key), Array.from({ length: 8 }, (_, i) => `sheet:${sheet.id}:q${i + 1}`));

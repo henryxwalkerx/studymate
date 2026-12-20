@@ -79,7 +79,7 @@ test('Runde starten: 10 Fragen, gemischte Optionen, keine Lösung und keine Erkl
   assert.equal(round.finished, false);
   assert.equal(round.last, null);
   assert.deepEqual(Object.keys(round.current).sort(), [
-    'hint', 'isRetry', 'isReview', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed', 'sheetName',
+    'hint', 'isRetry', 'isReview', 'language', 'objective', 'options', 'origin', 'position', 'prompt', 'reviewed', 'sheetName',
   ]);
   assert.equal(round.current.position, 0);
   assert.equal(round.current.options.length, 4);
@@ -501,15 +501,25 @@ test('Geänderte Optionen sind eine neue Frage: offene Runden bewerten weiter ge
   }
 });
 
-test('Nur Fragen in der Sprache der Handlungsziele (Deutsch)', () => {
+test('Übersetzung: gleiche Frage, gleiche ID, Stand bleibt; andere richtige Option ist eine neue Frage', () => {
   const db = server.app.db;
-  const english = { ...QUESTIONS_901, language: /** @type {const} */ ('en'), questions: [{ ...QUESTIONS_901.questions[0], key: 'english' }] };
-  saveQuestions(db, { source: 'dev', reviewed: false, keyPrefix: 'test-en:901-2', data: english });
-  const german = activeQuestions(db, { number: '901', version: 2 });
-  const englishRow = db.prepare("SELECT id FROM question WHERE source_key = 'test-en:901-2:english'").get();
-  assert.ok(englishRow);
-  assert.equal(german.some((q) => q.id === Number(englishRow.id)), false);
-  assert.equal(activeQuestions(db, { number: '901', version: 2, language: 'en' }).length, 1);
+  const original = { ...QUESTIONS_901.questions[0], key: 'uebersetzt' };
+  /** @param {'de' | 'en'} language @param {Partial<typeof original>} change */
+  const save = (language, change = {}) => saveQuestions(db, {
+    source: 'dev', reviewed: false, keyPrefix: 'test-en:901-2', data: { ...QUESTIONS_901, language, questions: [{ ...original, ...change }] },
+  });
+  const row = () => db.prepare("SELECT id, language, prompt, options FROM question WHERE source_key = 'test-en:901-2:uebersetzt'").get();
+  save('de');
+  const before = row();
+  const options = ['One', 'Two', 'Three', 'Four'];
+  save('en', { prompt: 'Translated question?', options });
+  assert.deepEqual({ ...row() }, { id: before?.id, language: 'en', prompt: 'Translated question?', options: JSON.stringify(options) });
+  save('en', { options: ['One', 'Two', 'Three', 'Five'] });
+  assert.notEqual(row()?.id, before?.id, 'gleiche Sprache, andere Optionen: neue Frage');
+  const changed = row()?.id;
+  save('de', { correct: (original.correct + 1) % 4 });
+  assert.notEqual(row()?.id, changed, 'andere richtige Option: neue Frage');
+  db.prepare("DELETE FROM question WHERE source_key LIKE 'test-en:%'").run();
 });
 
 test('Übernahme Gast → Konto bei gleicher Frage und gleicher Browser-Kennung: nichts geht verloren', () => {

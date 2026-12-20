@@ -96,7 +96,7 @@ test('Modulliste: nur Module, die sich öffnen lassen, mit Nummer und Titel', as
   assert.ok(numbers.includes('901'));
   assert.ok(!numbers.includes('902') && !numbers.includes('903'), numbers.join());
   assert.deepEqual(res.json.modules.find((/** @type {{ number: string }} */ m) => m.number === '901'),
-    { number: '901', title: 'Testmodul Serverdienste einrichten' });
+    { number: '901', title: 'Testmodul Serverdienste einrichten', language: 'de' });
   assert.equal((await request(server.port, 'POST', '/api/modules', { headers: jsonHeaders(), body: '{}' })).status, 405);
 });
 

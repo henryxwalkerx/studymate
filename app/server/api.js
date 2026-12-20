@@ -345,6 +345,7 @@ export async function handleApi(app, req, res, url) {
         catalogTitle: entry?.title ?? null,
         module: module && {
           title: module.title,
+          language: module.textLanguage,
           versionLabel: module.versionLabel,
           published: module.published,
           importedAt: module.importedAt,
@@ -380,6 +381,7 @@ export async function handleApi(app, req, res, url) {
         number,
         state,
         title: module?.title ?? entry?.title ?? null,
+        titleLanguage: module?.textLanguage ?? 'de',
         written: ready ? writtenTasks(app.db, ready) : [],
         terms: ready ? moduleTerms(app.db, ready) : [],
       });
@@ -412,14 +414,14 @@ export async function handleApi(app, req, res, url) {
       return sendJson(res, result.started ? 202 : 200, { started: result.started, exercises: result.status });
     }
 
-    // Alle Module, die sich gerade öffnen lassen (Startseite: Laufband). Nur Nummer und Titel aus
-    // dem lokalen Katalog; ohne Katalog ist die Liste leer.
+    // Alle Module, die sich gerade öffnen lassen (Startseite: Laufband), mit Nummer und Titel;
+    // ohne Katalog ist die Liste leer.
     if (url.pathname === '/api/modules') {
       if (!isRead) return methodNotAllowed(res, 'GET, HEAD');
-      const modules = [...app.catalog.values()]
-        .filter((entry) => lookupModule(app, entry.number).state === 'ready')
-        .sort((a, b) => a.number.localeCompare(b.number))
-        .map((entry) => ({ number: entry.number, title: entry.title }));
+      const modules = [...app.catalog.keys()].sort()
+        .map((number) => lookupModule(app, number).module)
+        .filter((module) => module !== null)
+        .map((module) => ({ number: module.number, title: module.title, language: module.textLanguage }));
       return sendJson(res, 200, { modules });
     }
 
@@ -428,7 +430,10 @@ export async function handleApi(app, req, res, url) {
       const user = await currentUser(app, req, res);
       const modules = user ? listMyModules(app.db, user.id) : [];
       return sendJson(res, 200, {
-        modules: modules.map((item) => ({ ...item, title: app.catalog.get(item.number)?.title ?? null })),
+        modules: modules.map((item) => {
+          const { entry, module } = lookupModule(app, item.number);
+          return { ...item, title: module?.title ?? entry?.title ?? null, language: module?.textLanguage ?? 'de' };
+        }),
       });
     }
 

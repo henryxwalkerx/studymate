@@ -21,21 +21,21 @@ export function show(root, params, { refresh = false } = {}) {
     draw: (body, { written }) => {
       renderHtml(body, html`
         <p class="study-note">Answer in your own words, then compare with the model answer. Your answers stay on this page:
-          StudyMate doesn't save or grade them. Questions and model answers were written by AI. No person has checked them yet.</p>
+          StudyMate doesn't save or grade them.</p>
         <ol class="written-list">
           ${written.map((task, index) => html`
             <li class="question-card written-task">
               <h2 class="written-title"><span class="written-meta">Question ${index + 1} of ${written.length} · Objective ${task.objective}</span>
-                <span class="written-prompt" lang="de">${task.prompt}</span></h2>
+                <span class="written-prompt" lang="${task.language}">${task.prompt}</span></h2>
               <label class="field-label" for="${`answer-${index}`}">Your answer<span class="visually-hidden"> to question ${index + 1}</span></label>
-              <textarea class="input written-answer" id="${`answer-${index}`}" rows="6" lang="de"></textarea>
+              <textarea class="input written-answer" id="${`answer-${index}`}" rows="6" lang="en"></textarea>
               <button class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="${`solution-${index}`}">Show model answer<span class="visually-hidden"> to question ${index + 1}</span></button>
               <div class="written-solution" id="${`solution-${index}`}" hidden>
                 <h3 class="written-subtitle">Model answer</h3>
-                <p class="written-model" lang="de">${task.modelAnswer}</p>
+                <p class="written-model" lang="${task.language}">${task.modelAnswer}</p>
                 <h3 class="written-subtitle">Check your answer</h3>
                 <ul class="written-points">
-                  ${task.keyPoints.map((point) => html`<li><label class="written-point"><input type="checkbox"><span lang="de">${point}</span></label></li>`)}
+                  ${task.keyPoints.map((point) => html`<li><label class="written-point"><input type="checkbox"><span lang="${task.language}">${point}</span></label></li>`)}
                 </ul>
               </div>
             </li>`)}

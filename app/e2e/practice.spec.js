@@ -190,6 +190,9 @@ test('Ganze Runde: falsch mit Wiederholung, «I don\'t know», Tipp, richtig, «
   const summary = page.getByRole('region', { name: 'Round complete' });
   await expect(summary.getByRole('heading')).toBeFocused();
   await expect(summary).toContainText('You got 4 of 6 answers right.');
+  // Lernserie: Heute ist geübt, die erste Flamme brennt
+  await expect(summary.locator('.streak-title')).toHaveText('1-day streak');
+  await expect(summary.locator('.streak-day.is-lit')).toHaveCount(1);
   await expect(counter(page)).toBeHidden();
   await expect(page.locator('.practice-progress')).toBeHidden();
 

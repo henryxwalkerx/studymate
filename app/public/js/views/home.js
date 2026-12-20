@@ -243,7 +243,7 @@ async function showMarquee(root, signal) {
   try {
     const res = await fetch('/api/modules', { cache: 'no-store', credentials: 'same-origin', signal });
     if (!res.ok) return null;
-    const { modules } = /** @type {{ modules: Array<{ number: string, title: string }> }} */ (await res.json());
+    const { modules } = /** @type {{ modules: Array<{ number: string, title: string, language: string }> }} */ (await res.json());
     if (modules.length < 4 || signal.aborted) return null;
     const half = Math.ceil(modules.length / 2);
     const section = /** @type {HTMLElement} */ (root.querySelector('.marquee'));
@@ -253,7 +253,7 @@ async function showMarquee(root, signal) {
         ${[...list, ...list, ...list].map((module) => html`
           <a class="marquee-tile" href="${modulePath(module.number)}" tabindex="-1">
             <span class="marquee-number">${moduleLabel(module.number)}</span>
-            <span class="marquee-name" lang="de">${module.title}</span>
+            <span class="marquee-name" lang="${module.language}">${module.title}</span>
           </a>`)}
       `);
     });
@@ -274,14 +274,14 @@ async function showMyModules(root, signal) {
   try {
     const res = await fetch('/api/my-modules', { cache: 'no-store', credentials: 'same-origin', signal });
     if (!res.ok) return;
-    const { modules } = /** @type {{ modules: Array<{ number: string, title: string | null, examDate: string | null }> }} */ (await res.json());
+    const { modules } = /** @type {{ modules: Array<{ number: string, title: string | null, language: string, examDate: string | null }> }} */ (await res.json());
     if (modules.length === 0) return;
     const section = /** @type {HTMLElement} */ (root.querySelector('.my-modules'));
     renderHtml(/** @type {HTMLElement} */ (section.querySelector('.my-module-list')), html`
       ${modules.map((module) => html`
         <li>
           <a class="my-module" href="${modulePath(module.number)}">
-            <span class="my-module-title">${moduleLabel(module.number)}${module.title ? html` - <span lang="de">${module.title}</span>` : ''}</span>
+            <span class="my-module-title">${moduleLabel(module.number)}${module.title ? html` - <span lang="${module.language}">${module.title}</span>` : ''}</span>
             ${module.examDate ? html`<span class="my-module-meta">Test on ${formatDate(module.examDate)}</span>` : ''}
           </a>
         </li>`)}

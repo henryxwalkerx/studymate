@@ -13,6 +13,9 @@ function svg(paths, size = 20) {
   );
 }
 
+/** Flamme der Lernserie: zwei gefüllte Formen, die Farben stehen in css/progress.css */
+export const flame = raw('<svg class="flame" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="flame-outer" d="M12.6 1.5c.5 3.3-1 5-2.6 6.8C8.6 9.8 7.9 8.9 7.6 7.2 5.3 9.2 4 11.9 4 14.7 4 19.3 7.6 22.5 12 22.5s8-3.2 8-7.8c0-5.2-3.5-9.8-7.4-13.2Z"/><path class="flame-core" d="M12.2 11.5c.3 2-1.1 2.8-2.2 4.1-.6.7-1 1.5-1 2.4 0 1.9 1.4 3.2 3.1 3.2s3.1-1.3 3.1-3.3c0-2.5-1.4-4.7-3-6.4Z"/></svg>');
+
 export const icons = {
   moon: svg('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),

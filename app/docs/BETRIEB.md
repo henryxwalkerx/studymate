@@ -37,7 +37,8 @@ Noch offen: Die Sicherung liegt auf demselben Server, eine verschlüsselte Kopie
 | `npm run backup -- <ordner>` / `npm run restore -- <ordner> --yes` | sichern und zurückspielen |
 | `node tools/import-module.js`, `node tools/build-catalog.js` | Module vorbereiten (nur lokal, Inhalte des Modulbaukastens) |
 | `node tools/check-content.js [<nr> …]` | feste Inhalte in `local/inhalte/` prüfen (Multiple Choice, schriftlicher Teil, Begriffe) |
-| `node tools/import-content.js ../local/inhalte` | feste Inhalte in die Datenbank einspielen, beliebig oft wiederholbar |
+| `node tools/check-translation.js [<nr> …]` | englische Fassung in `local/inhalte/en/` mit dem deutschen Original vergleichen |
+| `node tools/import-content.js ../local/inhalte/en` | feste Inhalte (Englisch) samt Modultiteln und Handlungszielen einspielen, beliebig oft wiederholbar. Nach jedem `import-module.js` erneut nötig: Der löscht die Übersetzung des Moduls |
 | `node --env-file-if-exists=var/studymate.env tools/write-exercises.js` | nur mit `STUDYMATE_AI_MODULE_EXERCISES=1`: KI-Fragen für alle vorbereiteten Module einstellen (kostet API-Guthaben) |
 
 KI (nur mit Key **und** Zustimmung): `ANTHROPIC_API_KEY`, `STUDYMATE_MBK_AI_CONSENT=yes`, `STUDYMATE_AI_DAILY_BUDGET_USD` (Standard 5, mindestens 2; eine Person höchstens die Hälfte), Notschalter `STUDYMATE_AI_OFF=1`. Kosten pro Aufruf stehen in der Tabelle `generation`.

@@ -1,5 +1,5 @@
 // KI-Aufgaben eines Moduls (Lookup-Schritt 3): ein Claude-Aufruf pro Handlungsziel, je
-// QUESTIONS_PER_OBJECTIVE Fragen auf Deutsch (F12), geteilt für alle (F2: einmal pro Modulversion).
+// QUESTIONS_PER_OBJECTIVE Fragen auf Englisch (F12), geteilt für alle (F2: einmal pro Modulversion).
 // Grundlage: die Handlungsziele und, wo vorhanden, die Handlungsnotwendigen Kenntnisse.
 // Jede Frage wird wie die Entwicklungsfragen mit zod geprüft (saveQuestions); was nicht passt,
 // fällt weg. Fertige Ziele überspringt ein neuer Lauf: So übersteht ein Job einen Neustart, und
@@ -17,7 +17,7 @@ import { QuestionSchema, saveQuestions } from '../practice/questions.js';
 
 /** @typedef {import('node:sqlite').DatabaseSync} DatabaseSync */
 
-export const PROMPT_VERSION = 'exercises-1';
+export const PROMPT_VERSION = 'exercises-2';
 export const QUESTIONS_PER_OBJECTIVE = 8;
 /** Weniger gültige Fragen als das: Das Ziel gilt als gescheitert */
 const MIN_VALID = 4;
@@ -149,7 +149,7 @@ export function systemPrompt(module) {
   return `You write multiple-choice practice questions for apprentices (Informatiker/in EFZ) at a Swiss vocational school who are preparing for the test in one ICT module.
 
 Rules for every question:
-- Write in German as used in Switzerland (use "ss", never "ß").
+- Write in clear, simple British English, even if the source material is in German.
 - It tests the learning objective (Handlungsziel) named in the request, at the level of a vocational school test. Use the knowledge items (Kenntnisse) of that objective as context where they exist.
 - Exactly four options, exactly one correct. The wrong options are plausible, but clearly wrong for someone who knows the topic. No "all of the above" or "none of the above". The four options differ from each other.
 - "correct" is the index (0 to 3) of the correct option. Vary its position.
@@ -253,7 +253,7 @@ export function exerciseJobHandler(db, settings) {
             reviewed: false,
             keyPrefix: `ai:${number}-${version}:o${objective.number}`,
             data: {
-              module: number, version, language: 'de',
+              module: number, version, language: 'en',
               questions: valid.map((question, index) => ({ ...question, key: `q${index + 1}` })),
             },
           }, now());

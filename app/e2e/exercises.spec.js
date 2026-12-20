@@ -384,7 +384,7 @@ test('Mit KI, Konto: Nachschlagen startet das Schreiben, echte Zahlen, Teilergeb
   await expect(aiChip(page)).toBeVisible();
   await expect(page.locator('.chip-objective')).toHaveText('Objective 1');
   await expect(page.locator('.question-title')).toHaveAccessibleDescription(new RegExp(`Objective 1.*from the module.*${AI_CHIP}`));
-  await expect(page.locator('.question-title [lang="de"]')).toHaveText(new RegExp(`^KI-Frage 1\\.\\d zu M${module}:`));
+  await expect(page.locator('.question-title [lang]')).toHaveText(new RegExp(`^KI-Frage 1\\.\\d zu M${module}:`));
   await answerRight(page);
   await expect(reportSummary(page)).toBeVisible();
 
@@ -439,7 +439,7 @@ test('Mit KI, Konto: Nachschlagen startet das Schreiben, echte Zahlen, Teilergeb
   await page.getByRole('link', { name: 'Practise objective 3' }).click();
   await expect(counter(page)).toHaveText('Question 1 of 8');
   await expect(aiChip(page)).toBeVisible();
-  await expect(page.locator('.question-title [lang="de"]')).toHaveText(new RegExp(`^KI-Frage 3\\.\\d zu M${module}:`));
+  await expect(page.locator('.question-title [lang]')).toHaveText(new RegExp(`^KI-Frage 3\\.\\d zu M${module}:`));
   expect(errors, 'Konsolenfehler').toEqual([]);
 });
 
@@ -704,7 +704,7 @@ test('«Report a problem»: nur Tastatur, ohne Grund ein Hinweis, die Meldung la
   await page.goto(`${AI_URL}/module/${module}/practice?objective=2`);
   await expect(counter(page)).toHaveText('Question 1 of 8');
   await expect(aiChip(page)).toBeVisible();
-  const prompt = await page.locator('.question-title [lang="de"]').textContent();
+  const prompt = await page.locator('.question-title [lang]').textContent();
 
   // Antwort mit der Tastatur: Buchstabe der richtigen Option
   const options = await page.locator('.answer-option .answer-text').allTextContents();
